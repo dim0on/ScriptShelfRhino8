@@ -12,7 +12,7 @@ using Rhino.Input.Custom;
 namespace ScriptShelfRhino8.Commands
 {
     [CommandStyle(Style.ScriptRunner | Style.Hidden)]
-    public sealed class ScriptShelfOffsetCommand : Command
+    public sealed class ScriptShelfOffsetCommand : Rhino.Commands.Command
     {
         private static readonly object PendingLock = new object();
         private static bool _hasPendingOffset;
