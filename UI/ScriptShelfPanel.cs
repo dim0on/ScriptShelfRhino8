@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using Eto.Drawing;
 using Eto.Forms;
 using Rhino;
 using Rhino.UI;
+using ScriptShelfRhino8.Commands;
 using ScriptShelfRhino8.Services;
 
 namespace ScriptShelfRhino8.UI
@@ -15,6 +17,7 @@ namespace ScriptShelfRhino8.UI
     {
         private readonly TextBox _folderBox;
         private readonly TextBox _searchBox;
+        private readonly TextBox _offsetDistanceBox;
         private readonly Label _statusLabel;
         private readonly Scrollable _scrollable;
         private FileSystemWatcher _watcher;
@@ -26,8 +29,14 @@ namespace ScriptShelfRhino8.UI
         {
             _folderBox = new TextBox();
             _searchBox = new TextBox { PlaceholderText = "Поиск по названию, описанию или категории…" };
+            _offsetDistanceBox = new TextBox { Text = "1.0" };
             _statusLabel = new Label { Text = "Выберите папку со скриптами." };
-            _scrollable = new Scrollable();
+            _scrollable = new Scrollable
+            {
+                // Keep the content at its natural height: only the scroll area grows with the panel.
+                ExpandContentHeight = false,
+                ExpandContentWidth = true
+            };
 
             BuildUi();
             _refreshTimer = new System.Threading.Timer(_ => DispatchRefresh(), null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
@@ -45,11 +54,15 @@ namespace ScriptShelfRhino8.UI
             var applyButton = new Button { Text = "Подключить папку" };
             var refreshButton = new Button { Text = "Обновить" };
             var openFolderButton = new Button { Text = "Открыть папку" };
+            var offsetInButton = new Button { Text = "Внутрь контура" };
+            var offsetOutButton = new Button { Text = "Наружу контура" };
 
             browseButton.Click += OnBrowseFolder;
             applyButton.Click += (s, e) => ApplyFolder(_folderBox.Text, true);
             refreshButton.Click += (s, e) => RefreshCatalog();
             openFolderButton.Click += (s, e) => OpenCurrentFolder();
+            offsetInButton.Click += (s, e) => RunOffset(true);
+            offsetOutButton.Click += (s, e) => RunOffset(false);
 
             var folderButtons = new StackLayout
             {
@@ -73,6 +86,17 @@ namespace ScriptShelfRhino8.UI
                 }
             };
 
+            var offsetButtons = new StackLayout
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Items =
+                {
+                    new StackLayoutItem(offsetInButton, true),
+                    new StackLayoutItem(offsetOutButton, true)
+                }
+            };
+
             var layout = new DynamicLayout
             {
                 Padding = new Padding(8),
@@ -82,11 +106,37 @@ namespace ScriptShelfRhino8.UI
             layout.AddRow(_folderBox);
             layout.AddRow(folderButtons);
             layout.AddRow(actionButtons);
+            layout.AddRow(new Label { Text = "Оффсет замкнутых плоских кривых" });
+            layout.AddRow(new Label { Text = "Расстояние (единицы модели)" });
+            layout.AddRow(_offsetDistanceBox);
+            layout.AddRow(offsetButtons);
             layout.AddRow(new Label { Text = "Фильтр" });
             layout.AddRow(_searchBox);
             layout.AddRow(_statusLabel);
             layout.Add(_scrollable, true, true);
             Content = layout;
+        }
+
+        private void RunOffset(bool inward)
+        {
+            string value = (_offsetDistanceBox.Text ?? string.Empty).Trim();
+            double distance;
+
+            bool parsed =
+                double.TryParse(value, NumberStyles.Float, CultureInfo.CurrentCulture, out distance) ||
+                double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out distance);
+
+            if (!parsed || double.IsNaN(distance) || double.IsInfinity(distance) || distance <= 0.0)
+            {
+                MessageBox.Show(
+                    "Укажите положительное числовое расстояние оффсета.",
+                    "Script Shelf — Offset",
+                    MessageBoxType.Warning);
+                return;
+            }
+
+            ScriptShelfOffsetCommand.SetPendingOffset(distance, inward);
+            RhinoApp.RunScript("_ScriptShelfOffset", false);
         }
 
         private void OnBrowseFolder(object sender, EventArgs e)
@@ -197,7 +247,12 @@ namespace ScriptShelfRhino8.UI
 
         private void RenderScriptButtons()
         {
-            var list = new DynamicLayout { Spacing = new Size(3, 3) };
+            var list = new StackLayout
+            {
+                Orientation = Orientation.Vertical,
+                Spacing = 3,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch
+            };
             string query = (_searchBox.Text ?? string.Empty).Trim();
             IEnumerable<ScriptEntry> visible = _scripts;
 
@@ -210,17 +265,17 @@ namespace ScriptShelfRhino8.UI
 
             if (groups.Count == 0)
             {
-                list.AddRow(new Label
+                list.Items.Add(new StackLayoutItem(new Label
                 {
                     Text = _scripts.Count == 0
                         ? "В этой папке пока нет Python-скриптов (.py)."
                         : "По запросу ничего не найдено."
-                });
+                }, false));
             }
 
             foreach (var group in groups)
             {
-                list.AddRow(new Label { Text = group.Key });
+                list.Items.Add(new StackLayoutItem(new Label { Text = group.Key }, false));
                 foreach (ScriptEntry script in group)
                 {
                     var runButton = new Button
@@ -230,7 +285,7 @@ namespace ScriptShelfRhino8.UI
                         ToolTip = script.Description + Environment.NewLine + script.Status
                     };
                     runButton.Click += (s, e) => RunScript(script);
-                    list.AddRow(runButton);
+                    list.Items.Add(new StackLayoutItem(runButton, false));
                 }
             }
 
