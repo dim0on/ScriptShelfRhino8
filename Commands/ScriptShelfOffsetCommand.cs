@@ -129,12 +129,13 @@ namespace ScriptShelfRhino8.Commands
                     continue;
                 }
 
-                // Positive offset is to the left of the curve direction.
-                // For a counter-clockwise contour that side is inward; for a clockwise contour it is outward.
+                // RhinoCommon's signed-distance convention for this overload is opposite
+                // to the intuitive left-side assumption used in the original implementation.
+                // Invert the sign so the requested inside/outside direction is respected.
                 bool counterClockwise = orientation == CurveOrientation.CounterClockwise;
                 double signedDistance = inward
-                    ? (counterClockwise ? distance : -distance)
-                    : (counterClockwise ? -distance : distance);
+                    ? (counterClockwise ? -distance : distance)
+                    : (counterClockwise ? distance : -distance);
 
                 Curve[] rawOffsets;
                 try
