@@ -1,0 +1,54 @@
+name: Build Script Shelf for Rhino 8
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.framework }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [ net7.0, net8.0 ]
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install .NET SDKs
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            7.0.x
+            8.0.x
+
+      - name: Restore dependencies
+        run: dotnet restore .\ScriptShelfRhino8.csproj
+
+      - name: Build Rhino plug-in
+        run: dotnet build .\ScriptShelfRhino8.csproj --configuration Release --framework ${{ matrix.framework }} --no-restore
+
+      - name: Verify plug-in output
+        shell: pwsh
+        run: |
+          $plugin = "bin/Release/${{ matrix.framework }}/ScriptShelfRhino8.rhp"
+          if (-not (Test-Path $plugin)) {
+            Write-Error "Expected plug-in was not produced: $plugin"
+          }
+          Get-Item $plugin | Format-List FullName, Length, LastWriteTime
+
+      - name: Upload Rhino plug-in
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScriptShelfRhino8-${{ matrix.framework }}
+          path: bin/Release/${{ matrix.framework }}/ScriptShelfRhino8.rhp
+          if-no-files-found: error
+          retention-days: 30
