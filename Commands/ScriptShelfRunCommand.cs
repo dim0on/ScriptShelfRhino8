@@ -1,6 +1,7 @@
 using System;
 using Rhino;
 using Rhino.Commands;
+using ScriptShelfRhino8.Services;
 
 namespace ScriptShelfRhino8.Commands
 {
