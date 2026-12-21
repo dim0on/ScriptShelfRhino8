@@ -220,15 +220,15 @@ namespace ScriptShelfRhino8.Commands
             if (warnings.Count > 0)
             {
                 const int maxDetails = 15;
-                string details = string.Join(Environment.NewLine, warnings.Take(maxDetails));
+                string details = string.Join(System.Environment.NewLine, warnings.Take(maxDetails));
                 if (warnings.Count > maxDetails)
-                    details += Environment.NewLine + string.Format("…и ещё {0} предупреждений. Подробности выведены в командную строку Rhino.", warnings.Count - maxDetails);
+                    details += System.Environment.NewLine + string.Format("…и ещё {0} предупреждений. Подробности выведены в командную строку Rhino.", warnings.Count - maxDetails);
 
                 foreach (string warning in warnings)
                     RhinoApp.WriteLine("Script Shelf: " + warning);
 
                 MessageBox.Show(
-                    summary + Environment.NewLine + Environment.NewLine + details,
+                    summary + System.Environment.NewLine + System.Environment.NewLine + details,
                     "Script Shelf — предупреждения оффсета",
                     MessageBoxType.Warning);
             }
