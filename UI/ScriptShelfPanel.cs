@@ -216,7 +216,7 @@ namespace ScriptShelfRhino8.UI
 #if NET10_0
             layout.AddRow(new Label
             {
-                Text = "Целевая сборка Rhino 9 (.NET 10). Интеграция CAM API будет работать при запущенном RhinoCAM."
+                Text = "Сборка Rhino 9 (.NET 10). Автоматизация CAM рассчитана на RhinoCAM 2026 и требует загруженного API."
             });
 #else
             layout.AddRow(new Label
