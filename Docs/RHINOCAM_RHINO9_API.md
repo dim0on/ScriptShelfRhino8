@@ -78,7 +78,9 @@ The plug-in now includes a Rhino 9-only command: `ScriptShelfRhinoCamDiagnose`.
 Implementation:
 - `Services/RhinoCamApiDiagnostics.cs`
 - `Commands/ScriptShelfRhinoCamDiagnoseCommand.cs`
-- Button in the RhinoCAM tab of the `net10.0` build.
+- `Services/RhinoCamApiLifecycleProbe.cs`
+- `Commands/ScriptShelfRhinoCamApiLifecycleTestCommand.cs`
+- Buttons for assembly loading and explicit lifecycle testing in the RhinoCAM tab of the `net10.0` build.
 
 The diagnostic:
 - discovers the loaded RhinoCAM `.rhp` path and attempts to load adjacent `MecSoftCAMNet.dll` into the default Rhino load context;
@@ -95,11 +97,13 @@ The diagnostic:
 - reports missing or partially loadable type metadata and includes a dedicated MOp Set method search;
 - writes a UTF-8 report to `%LOCALAPPDATA%\ScriptShelfRhino8\Diagnostics`.
 
-Run it after starting RhinoCAM 2026 in Rhino 9. The command loads the managed API assembly if needed and reflects its metadata, but deliberately does not call `Initialize/Uninitialize`, invoke CAM manager methods, create operations, regenerate toolpaths, change selections, or postprocess. If loading fails, use `LOAD ERROR` and `Dependency resolver notes` in the report to identify an incompatible image or missing dependency. Assembly loading itself changes the current Rhino process load state, but it does not mutate the active CAM job.
+Run the assembly loader after starting RhinoCAM 2026 in Rhino 9. It loads the managed API assembly if needed and reflects its metadata, but deliberately does not call `Initialize/Uninitialize`, invoke CAM manager methods, create operations, regenerate toolpaths, change selections, or postprocess. If loading fails, use `LOAD ERROR` and `Dependency resolver notes` in the report to identify an incompatible image or missing dependency. Assembly loading itself changes the current Rhino process load state, but it does not mutate the active CAM job.
+
+A separate button, `Тест Initialize / Uninitialize`, runs `ScriptShelfRhinoCamApiLifecycleTest`. This explicit smoke test checks the API lifecycle by invoking only `MecSoftCAM.API.Initialize()` and, if it completes successfully, `MecSoftCAM.API.Uninitialize()` in a `finally` block. It writes `RhinoCAM_API_Lifecycle_*.txt` to the same Diagnostics folder. Run this only after the DLL-load report confirms that both methods are present and a Machining Job is open. It does not create MOp objects, change selections, regenerate toolpaths, or postprocess.
 
 ## Validation status
 
 - Build targets: Rhino 8 `net7.0` / `net8.0`; Rhino 9 `net10.0`.
 - API signatures and limitations above are documented from the supplied SDK report and examples. The new loader has compiled in CI, but its runtime behavior has not yet been tested in the user installation.
-- After the DLL loads successfully, test the API lifecycle (`Initialize` followed by `Uninitialize` in `finally`) in a controlled Rhino 9 session before enabling operation creation. Then verify exact method overloads, nested MOp enumeration, and moving an operation into an existing MOp Set on a copy of a CAM job.
+- The explicit lifecycle command has been implemented and compiled, but it has not yet been executed in the user Rhino 9 session. After it succeeds, verify exact method overloads, nested MOp enumeration, and moving an operation into an existing MOp Set on a copy of a CAM job.
 - Do not automatically invoke a postprocessor.
