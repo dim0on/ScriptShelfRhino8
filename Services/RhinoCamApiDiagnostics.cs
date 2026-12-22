@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.Loader;
+using System.Diagnostics;
 using System.Text;
 
 namespace ScriptShelfRhino8.Services
@@ -12,6 +14,7 @@ namespace ScriptShelfRhino8.Services
     internal sealed class RhinoCamDiagnosticResult
     {
         public bool AssemblyFound { get; set; }
+        public bool CamEvidenceFound { get; set; }
         public string OutputPath { get; set; }
         public string Summary { get; set; }
     }
@@ -46,51 +49,69 @@ namespace ScriptShelfRhino8.Services
             report.AppendLine();
 
             Assembly[] loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-            report.AppendLine("LOADED ASSEMBLIES");
-            report.AppendLine("=================");
+            report.AppendLine("LOADED .NET ASSEMBLIES");
+            report.AppendLine("======================");
 
-            foreach (Assembly assembly in loadedAssemblies
-                .OrderBy(a => SafeAssemblyName(a), StringComparer.OrdinalIgnoreCase))
+            var assembliesWithCamNames = loadedAssemblies
+                .Where(IsCamAssemblyCandidate)
+                .OrderBy(a => SafeAssemblyName(a), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (assembliesWithCamNames.Count == 0)
+                report.AppendLine("<No loaded assembly name/path contains CAM or MecSoft>");
+            else
             {
-                string name = SafeAssemblyName(assembly);
-                if (name.IndexOf("MecSoftCAM", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    name.IndexOf("RhinoCommon", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    report.AppendLine("Name: " + name);
-                    report.AppendLine("Full name: " + SafeAssemblyFullName(assembly));
-                    report.AppendLine("Location: " + SafeAssemblyLocation(assembly));
-                    report.AppendLine("Dynamic: " + SafeAssemblyDynamic(assembly));
-                    report.AppendLine();
-                }
+                foreach (Assembly assembly in assembliesWithCamNames)
+                    AppendAssemblyIdentity(assembly, report);
             }
 
-            Assembly[] camAssemblies = loadedAssemblies
-                .Where(a => string.Equals(
-                    SafeAssemblyName(a),
-                    TargetAssemblyName,
-                    StringComparison.OrdinalIgnoreCase))
+            report.AppendLine();
+            report.AppendLine("NATIVE PROCESS MODULES");
+            report.AppendLine("======================");
+            AppendNativeCamModules(report);
+
+            // The API namespace may be contained in an assembly whose filename does not
+            // contain "CAM". Scan already-loaded assemblies for MecSoftCAM types too.
+            var assembliesToInspect = new HashSet<Assembly>(assembliesWithCamNames);
+            foreach (Assembly assembly in loadedAssemblies)
+            {
+                List<Type> scanTypes;
+                List<string> ignoredLoaderWarnings;
+                scanTypes = GetLoadableTypes(assembly, out ignoredLoaderWarnings);
+
+                if (scanTypes.Any(IsMecSoftCamType))
+                    assembliesToInspect.Add(assembly);
+            }
+
+            Assembly[] camAssemblies = assembliesToInspect
+                .OrderBy(a => SafeAssemblyName(a), StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
-            result.AssemblyFound = camAssemblies.Length > 0;
+            result.AssemblyFound = camAssemblies.Any(a => string.Equals(
+                SafeAssemblyName(a),
+                TargetAssemblyName,
+                StringComparison.OrdinalIgnoreCase));
+            result.CamEvidenceFound = camAssemblies.Length > 0;
 
-            if (!result.AssemblyFound)
+            if (!result.CamEvidenceFound)
             {
-                report.AppendLine("RESULT: MecSoftCAMNet is NOT loaded in the current Rhino process.");
+                report.AppendLine("RESULT: No loaded .NET assembly named MecSoftCAMNet, no other CAM-named .NET assembly,");
+                report.AppendLine("no loaded .NET type in the MecSoftCAM namespace, and no CAM-named native module were found.");
                 report.AppendLine();
-                report.AppendLine("How to get a useful report:");
-                report.AppendLine("1. Start RhinoCAM 2026 inside this Rhino 9 session.");
-                report.AppendLine("2. Open or create a Machining Job and switch to the MILL or TURN module.");
-                report.AppendLine("3. Wait until the RhinoCAM browser/UI is initialized.");
+                report.AppendLine("This does not prove that the RhinoCAM UI is not visible. It means this Rhino process");
+                report.AppendLine("did not expose a matching CAM assembly/module to the diagnostic at the time of the scan.");
+                report.AppendLine();
+                report.AppendLine("How to retry:");
+                report.AppendLine("1. Confirm RhinoCAM is enabled in this exact Rhino 9 process (not another Rhino window).");
+                report.AppendLine("2. Open or create a Machining Job and switch to MILL or TURN.");
+                report.AppendLine("3. Open an operation dialog if RhinoCAM loads its API lazily.");
                 report.AppendLine("4. Run ScriptShelfRhinoCamDiagnose again.");
-                report.AppendLine();
-                report.AppendLine("The diagnostic intentionally does not load MecSoftCAMNet from disk. " +
-                                  "The supplied SDK report says the on-disk file is protected and " +
-                                  "that the usable metadata is available after RhinoCAM loads it.");
             }
             else
             {
-                report.AppendLine("RESULT: MecSoftCAMNet found in the current Rhino process.");
-                report.AppendLine("Matching loaded assemblies: " + camAssemblies.Length);
+                report.AppendLine("RESULT: CAM runtime evidence found.");
+                report.AppendLine("Candidate .NET assemblies: " + camAssemblies.Length);
+                report.AppendLine("Exact MecSoftCAMNet assembly loaded: " + result.AssemblyFound);
                 report.AppendLine();
 
                 foreach (Assembly assembly in camAssemblies)
@@ -111,8 +132,67 @@ namespace ScriptShelfRhino8.Services
             result.OutputPath = outputPath;
             result.Summary = result.AssemblyFound
                 ? "MecSoftCAMNet найдена. Runtime-отчёт записан."
-                : "MecSoftCAMNet пока не загружена. Записан отчёт с инструкцией.";
+                : result.CamEvidenceFound
+                    ? "Найдены другие CAM-сборки/модули; точное имя MecSoftCAMNet отсутствует. Runtime-отчёт записан."
+                    : "В текущем процессе CAM-сборки/модули не обнаружены. Runtime-отчёт записан.";
             return result;
+        }
+
+        private static bool IsCamAssemblyCandidate(Assembly assembly)
+        {
+            string identity = SafeAssemblyName(assembly) + " " +
+                              SafeAssemblyFullName(assembly) + " " +
+                              SafeAssemblyLocation(assembly);
+
+            return identity.IndexOf("MecSoft", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   identity.IndexOf("RhinoCAM", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   identity.IndexOf("CAM", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool IsMecSoftCamType(Type type)
+        {
+            return type != null &&
+                   ((type.Namespace ?? string.Empty).StartsWith("MecSoftCAM", StringComparison.OrdinalIgnoreCase) ||
+                    (type.FullName ?? string.Empty).StartsWith("MecSoftCAM", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static void AppendAssemblyIdentity(Assembly assembly, StringBuilder report)
+        {
+            report.AppendLine("Name: " + SafeAssemblyName(assembly));
+            report.AppendLine("Full name: " + SafeAssemblyFullName(assembly));
+            report.AppendLine("Location: " + SafeAssemblyLocation(assembly));
+            report.AppendLine("Load context: " + SafeAssemblyLoadContext(assembly));
+            report.AppendLine("Dynamic: " + SafeAssemblyDynamic(assembly));
+            report.AppendLine();
+        }
+
+        private static void AppendNativeCamModules(StringBuilder report)
+        {
+            try
+            {
+                using (Process process = Process.GetCurrentProcess())
+                {
+                    var modules = process.Modules
+                        .Cast<ProcessModule>()
+                        .Where(module =>
+                            module.ModuleName.IndexOf("CAM", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            module.ModuleName.IndexOf("MecSoft", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            module.FileName.IndexOf("CAM", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            module.FileName.IndexOf("MecSoft", StringComparison.OrdinalIgnoreCase) >= 0)
+                        .OrderBy(module => module.ModuleName, StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+
+                    if (modules.Count == 0)
+                        report.AppendLine("<No CAM/MecSoft-named native process module found>");
+                    foreach (ProcessModule module in modules)
+                        report.AppendLine(module.ModuleName + " | " + module.FileName);
+                }
+            }
+            catch (Exception ex)
+            {
+                report.AppendLine("<Native module enumeration failed: " +
+                                  ex.GetType().Name + ": " + ex.Message + ">");
+            }
         }
 
         private static void InspectCamAssembly(Assembly assembly, StringBuilder report)
@@ -121,6 +201,7 @@ namespace ScriptShelfRhino8.Services
             report.AppendLine("============");
             report.AppendLine("Full name: " + SafeAssemblyFullName(assembly));
             report.AppendLine("Location: " + SafeAssemblyLocation(assembly));
+            report.AppendLine("Load context: " + SafeAssemblyLoadContext(assembly));
             report.AppendLine("Dynamic: " + SafeAssemblyDynamic(assembly));
             report.AppendLine();
 
@@ -527,6 +608,21 @@ namespace ScriptShelfRhino8.Services
         {
             try { return assembly.IsDynamic ? "yes" : "no"; }
             catch { return "<unknown>"; }
+        }
+
+        private static string SafeAssemblyLoadContext(Assembly assembly)
+        {
+            try
+            {
+                AssemblyLoadContext context = AssemblyLoadContext.GetLoadContext(assembly);
+                return context == null
+                    ? "<default/unknown>"
+                    : (context.Name ?? "<unnamed>");
+            }
+            catch (Exception ex)
+            {
+                return "<unavailable: " + ex.Message + ">";
+            }
         }
     }
 }
