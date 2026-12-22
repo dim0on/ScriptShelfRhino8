@@ -242,9 +242,11 @@ namespace ScriptShelfRhino8.Services
                 for (int i = 0; i < mesh.TopologyEdges.Count; i++)
                 {
                     Line edgeLine = mesh.TopologyEdges.EdgeLine(i);
-                    var edgeCurve = new LineCurve(edgeLine.From, edgeLine.To);
-                    if (ProjectedCurveTouchesOrInside(edgeCurve, boundary, boundaryPlane, tolerance))
+                    if (edgeLine.IsValid &&
+                        ProjectedLineTouchesOrInside(edgeLine, boundary, boundaryPlane, tolerance))
+                    {
                         return true;
+                    }
                 }
 
                 return BoundingBoxOverlapsRegion(geometry, boundary, boundaryPlane, tolerance);
@@ -296,6 +298,34 @@ namespace ScriptShelfRhino8.Services
             }
 
             return false;
+        }
+
+        private static bool ProjectedLineTouchesOrInside(
+            Line source,
+            Curve boundary,
+            Plane boundaryPlane,
+            double tolerance)
+        {
+            Transform projection = Transform.PlanarProjection(boundaryPlane);
+            Point3d from = source.From;
+            Point3d to = source.To;
+            from.Transform(projection);
+            to.Transform(projection);
+
+            if (IsPointInsideOrOn(boundary, from, boundaryPlane, tolerance) ||
+                IsPointInsideOrOn(boundary, to, boundaryPlane, tolerance))
+            {
+                return true;
+            }
+
+            var projectedLine = new LineCurve(from, to);
+            CurveIntersections intersections = Intersection.CurveCurve(
+                boundary,
+                projectedLine,
+                tolerance,
+                tolerance);
+
+            return intersections != null && intersections.Count > 0;
         }
 
         private static bool IsPointInsideOrOn(
