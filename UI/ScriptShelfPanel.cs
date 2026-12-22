@@ -218,6 +218,14 @@ namespace ScriptShelfRhino8.UI
             {
                 Text = "Сборка Rhino 9 (.NET 10). Автоматизация CAM рассчитана на RhinoCAM 2026 и требует загруженного API."
             });
+            var diagnoseCamApiButton = new Button
+            {
+                Text = "Диагностика RhinoCAM API",
+                ToolTip = "Проверить уже загруженную MecSoftCAMNet через Reflection и сохранить полный отчёт."
+            };
+            diagnoseCamApiButton.Click += (s, e) =>
+                RhinoApp.RunScript("_ScriptShelfRhinoCamDiagnose", false);
+            layout.AddRow(diagnoseCamApiButton);
 #else
             layout.AddRow(new Label
             {
