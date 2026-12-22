@@ -45,7 +45,36 @@ namespace ScriptShelfRhino8.Services
             report.AppendLine("Target: Rhino 9 / .NET 10");
             report.AppendLine("Runtime: " + RuntimeInformation.FrameworkDescription);
             report.AppendLine("Process: " + (Environment.Is64BitProcess ? "64-bit" : "32-bit"));
-            report.AppendLine("This report is read-only. No RhinoCAM API methods were invoked.");
+            report.AppendLine("The diagnostic may load MecSoftCAMNet.dll into the Rhino .NET runtime.");
+            report.AppendLine("No RhinoCAM API methods are invoked; no CAM job state or geometry is modified.");
+            report.AppendLine();
+
+            RhinoCamApiLoadResult loadResult = RhinoCamApiLoader.TryLoadAndInspect();
+            report.AppendLine("MANAGED API ASSEMBLY LOAD");
+            report.AppendLine("=========================");
+            report.AppendLine("Load succeeded: " + loadResult.Loaded);
+            report.AppendLine("Already loaded before command: " + loadResult.AlreadyLoaded);
+            report.AppendLine("Loaded from disk by ScriptShelf: " + loadResult.LoadedFromDisk);
+            report.AppendLine("RhinoCAM plug-in directory: " +
+                              (loadResult.PluginDirectory ?? "<not found>"));
+            report.AppendLine("MecSoftCAMNet path: " + (loadResult.AssemblyPath ?? "<not found>"));
+            report.AppendLine("Assembly identity: " + (loadResult.AssemblyIdentity ?? "<not loaded>"));
+            report.AppendLine("AssemblyLoadContext: " + (loadResult.LoadContext ?? "<not loaded>"));
+            report.AppendLine("MecSoftCAM.API type: " + (loadResult.ApiTypeFound ?? "<not inspected>"));
+            report.AppendLine("API.Initialize(): " + (loadResult.InitializeMethodFound ?? "<not inspected>"));
+            report.AppendLine("API.Uninitialize(): " + (loadResult.UninitializeMethodFound ?? "<not inspected>"));
+            report.AppendLine("API.SetActiveModule(...): " + (loadResult.SetActiveModuleMethodFound ?? "<not inspected>"));
+            report.AppendLine("MOpManager type: " + (loadResult.MOpManagerTypeFound ?? "<not inspected>"));
+            report.AppendLine("Create3AxParallelFinishingMOp(): " +
+                              (loadResult.Create3AxFinishingFactoryFound ?? "<not inspected>"));
+            if (!string.IsNullOrWhiteSpace(loadResult.Error))
+                report.AppendLine("LOAD ERROR: " + loadResult.Error);
+            if (loadResult.ResolverNotes.Count > 0)
+            {
+                report.AppendLine("Dependency resolver notes:");
+                foreach (string note in loadResult.ResolverNotes)
+                    report.AppendLine("  " + note);
+            }
             report.AppendLine();
 
             Assembly[] loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
@@ -132,10 +161,15 @@ namespace ScriptShelfRhino8.Services
 
             result.OutputPath = outputPath;
             result.Summary = result.AssemblyFound
-                ? "MecSoftCAMNet найдена. Runtime-отчёт записан."
-                : result.CamEvidenceFound
-                    ? "Найдены CAM-модули/сборки, но точное имя MecSoftCAMNet отсутствует. Runtime-отчёт записан."
-                    : "В текущем процессе CAM-сборки/модули не обнаружены. Runtime-отчёт записан.";
+                ? (loadResult.LoadedFromDisk
+                    ? "MecSoftCAMNet загружена из каталога RhinoCAM и проверена через Reflection."
+                    : "MecSoftCAMNet уже загружена и проверена через Reflection.")
+                : !string.IsNullOrWhiteSpace(loadResult.Error)
+                    ? "Не удалось загрузить MecSoftCAMNet: " + loadResult.Error
+                    : result.CamEvidenceFound
+                        ? "Найдены нативные CAM-модули, но управляемая MecSoftCAMNet не загружена."
+                        : "В текущем процессе CAM-сборки/модули не обнаружены.";
+            result.Summary += " Отчёт: " + outputPath;
             return result;
         }
 
