@@ -213,6 +213,18 @@ namespace ScriptShelfRhino8.UI
                 Spacing = new Size(5, 5)
             };
 
+#if NET10_0
+            layout.AddRow(new Label
+            {
+                Text = "Целевая сборка Rhino 9 (.NET 10). Интеграция CAM API будет работать при запущенном RhinoCAM."
+            });
+#else
+            layout.AddRow(new Label
+            {
+                Text = "Сборка Rhino 8: доступен только анализ геометрии по слоям. Автоматизация через новые методы RhinoCAM API не поддерживается."
+            });
+#endif
+
             layout.AddRow(new Label
             {
                 Text = "Поиск объектов Rhino по полному пути слоя"
