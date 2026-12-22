@@ -220,8 +220,8 @@ namespace ScriptShelfRhino8.UI
             });
             var diagnoseCamApiButton = new Button
             {
-                Text = "Диагностика RhinoCAM API",
-                ToolTip = "Проверить уже загруженную MecSoftCAMNet через Reflection и сохранить полный отчёт."
+                Text = "Загрузить и проверить RhinoCAM API",
+                ToolTip = "Найти MecSoftCAMNet.dll рядом с загруженным RhinoCAM .rhp, загрузить в .NET-контекст Rhino и проверить методы API без запуска CAM-операций."
             };
             diagnoseCamApiButton.Click += (s, e) =>
                 RhinoApp.RunScript("_ScriptShelfRhinoCamDiagnose", false);
