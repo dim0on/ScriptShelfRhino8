@@ -31,9 +31,9 @@ namespace ScriptShelfRhino8.UI
         {
             _folderBox = new TextBox();
             _searchBox = new TextBox { PlaceholderText = "Поиск по названию, описанию или категории…" };
-            _offsetDistanceBox = new TextBox { Text = "1.0; 2.0; 3.0" };
+            _offsetDistanceBox = new TextBox { Text = "1.0", PlaceholderText = "Например: 2; 4; 1.5" };
             _parentLayerBox = new TextBox();
-            _offsetLayerNamesBox = new TextArea { Text = "Offset_1; Offset_2; Offset_3", Height = 70 };
+            _offsetLayerNamesBox = new TextArea { Text = "Offset_1", Height = 70 };
             _statusLabel = new Label { Text = "Выберите папку со скриптами." };
             _scrollable = new Scrollable
             {
@@ -166,7 +166,7 @@ namespace ScriptShelfRhino8.UI
             string layerText = (_offsetLayerNamesBox.Text ?? string.Empty).Trim();
             string[] layerNames = layerText
                 .Split(';')
-                .Select(x => x.Replace("\\r", " ").Replace("\\n", " ").Trim())
+                .Select(x => x.Replace("\r", " ").Replace("\n", " ").Trim())
                 .ToArray();
 
             if (layerNames.Length != distances.Count || layerNames.Any(string.IsNullOrWhiteSpace))
