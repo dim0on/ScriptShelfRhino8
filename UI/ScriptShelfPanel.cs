@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Eto.Drawing;
 using Eto.Forms;
 using Rhino;
@@ -22,6 +23,11 @@ namespace ScriptShelfRhino8.UI
         private readonly Scrollable _scrollable;
         private readonly StackLayout _offsetRowsLayout;
         private readonly List<OffsetStepInput> _offsetStepInputs = new List<OffsetStepInput>();
+
+        private readonly DropDown _rhinoCamLayerDropDown;
+        private readonly CheckBox _rhinoCamIncludeChildrenCheckBox;
+        private readonly Label _rhinoCamStatusLabel;
+        private readonly TextArea _rhinoCamReportArea;
 
         private FileSystemWatcher _watcher;
         private System.Threading.Timer _refreshTimer;
@@ -43,6 +49,22 @@ namespace ScriptShelfRhino8.UI
                 Orientation = Orientation.Vertical,
                 Spacing = 4,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch
+            };
+
+            _rhinoCamLayerDropDown = new DropDown();
+            _rhinoCamIncludeChildrenCheckBox = new CheckBox
+            {
+                Text = "Включать все дочерние слои",
+                Checked = true
+            };
+            _rhinoCamStatusLabel = new Label
+            {
+                Text = "Предварительная проверка не изменяет CAM-проект и выделение Rhino."
+            };
+            _rhinoCamReportArea = new TextArea
+            {
+                ReadOnly = true,
+                Height = 220
             };
 
             string parentLayer;
@@ -141,8 +163,165 @@ namespace ScriptShelfRhino8.UI
                 Text = "Оффсет",
                 Content = BuildOffsetTab()
             });
+            tabs.Pages.Add(new TabPage
+            {
+                Text = "RhinoCAM",
+                Content = BuildRhinoCamTab()
+            });
 
             Content = tabs;
+        }
+
+        private Control BuildRhinoCamTab()
+        {
+            var refreshLayersButton = new Button { Text = "Обновить список слоёв" };
+            var previewButton = new Button { Text = "Проверить геометрию" };
+
+            refreshLayersButton.Click += (s, e) => RefreshRhinoCamLayerList();
+            previewButton.Click += (s, e) => PreviewRhinoCamLayerGeometry();
+
+            var buttons = new StackLayout
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Items =
+                {
+                    new StackLayoutItem(refreshLayersButton, true),
+                    new StackLayoutItem(previewButton, true)
+                }
+            };
+
+            var layout = new DynamicLayout
+            {
+                Padding = new Padding(8),
+                Spacing = new Size(5, 5)
+            };
+
+            layout.AddRow(new Label
+            {
+                Text = "Поиск объектов Rhino по полному пути слоя"
+            });
+            layout.AddRow(new Label { Text = "Слой" });
+            layout.AddRow(_rhinoCamLayerDropDown);
+            layout.AddRow(_rhinoCamIncludeChildrenCheckBox);
+            layout.AddRow(buttons);
+            layout.AddRow(_rhinoCamStatusLabel);
+            layout.AddRow(_rhinoCamReportArea);
+
+            RefreshRhinoCamLayerList();
+
+            return new Scrollable
+            {
+                ExpandContentHeight = false,
+                ExpandContentWidth = true,
+                Content = layout
+            };
+        }
+
+        private void RefreshRhinoCamLayerList()
+        {
+            _rhinoCamLayerDropDown.Items.Clear();
+
+            RhinoDoc doc = RhinoDoc.ActiveDoc;
+            if (doc == null)
+            {
+                _rhinoCamStatusLabel.Text = "Нет активного документа Rhino.";
+                _rhinoCamReportArea.Text = string.Empty;
+                return;
+            }
+
+            var paths = new List<string>();
+            foreach (Rhino.DocObjects.Layer layer in doc.Layers)
+            {
+                if (layer != null && !layer.IsDeleted &&
+                    !string.IsNullOrWhiteSpace(layer.FullPath))
+                {
+                    paths.Add(layer.FullPath);
+                }
+            }
+
+            paths = paths
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+
+            foreach (string path in paths)
+                _rhinoCamLayerDropDown.Items.Add(new ListItem { Text = path });
+
+            if (paths.Count > 0)
+                _rhinoCamLayerDropDown.SelectedIndex = 0;
+
+            _rhinoCamStatusLabel.Text = string.Format(
+                "Активный документ: {0}. Слоёв: {1}.",
+                doc.Name,
+                paths.Count);
+            _rhinoCamReportArea.Text =
+                "Выберите слой и нажмите «Проверить геометрию».\n" +
+                "На этом этапе ScriptShelf только анализирует документ Rhino: " +
+                "объекты не выделяются, не меняются и не передаются в RhinoCAM.";
+        }
+
+        private void PreviewRhinoCamLayerGeometry()
+        {
+            RhinoDoc doc = RhinoDoc.ActiveDoc;
+            if (doc == null)
+            {
+                _rhinoCamStatusLabel.Text = "Нет активного документа Rhino.";
+                return;
+            }
+
+            int selectedIndex = _rhinoCamLayerDropDown.SelectedIndex;
+            if (selectedIndex < 0 || selectedIndex >= _rhinoCamLayerDropDown.Items.Count)
+            {
+                _rhinoCamStatusLabel.Text = "Выберите слой из списка.";
+                return;
+            }
+
+            string layerFullPath = _rhinoCamLayerDropDown.Items[selectedIndex].Text;
+            bool includeChildren = _rhinoCamIncludeChildrenCheckBox.Checked == true;
+
+            RhinoCamLayerPreviewResult result =
+                RhinoCamLayerGeometryFinder.Preview(doc, layerFullPath, includeChildren);
+
+            if (!result.Success)
+            {
+                _rhinoCamStatusLabel.Text = "Проверка не выполнена.";
+                _rhinoCamReportArea.Text = result.Error ?? "Неизвестная ошибка.";
+                return;
+            }
+
+            var report = new StringBuilder();
+            report.AppendLine("Предварительный просмотр геометрии");
+            report.AppendLine("Слой: " + result.RequestedLayerFullPath);
+            report.AppendLine("Режим: " + (includeChildren ? "слой и дочерние слои" : "только указанный слой"));
+            report.AppendLine("Найдено слоёв: " + result.MatchingLayerCount);
+            report.AppendLine("Найдено объектов: " + result.ObjectCount);
+            report.AppendLine("Обычные и потенциально выбираемые: " + result.SelectableObjectCount);
+            report.AppendLine("Скрытые или невидимые: " + result.HiddenOrInvisibleObjectCount);
+            report.AppendLine("Заблокированные: " + result.LockedObjectCount);
+            report.AppendLine();
+            report.AppendLine("Совпавшие пути слоёв:");
+            foreach (string path in result.MatchingLayerPaths)
+                report.AppendLine("  " + path);
+
+            if (result.ObjectSamples.Count > 0)
+            {
+                report.AppendLine();
+                report.AppendLine("Примеры объектов (имя/ID | тип | слой):");
+                foreach (string sample in result.ObjectSamples)
+                    report.AppendLine("  " + sample);
+
+                if (result.ObjectCount > result.ObjectSamples.Count)
+                    report.AppendLine("  … и ещё " + (result.ObjectCount - result.ObjectSamples.Count) + " объектов.");
+            }
+
+            report.AppendLine();
+            report.AppendLine("Проверка только читает документ Rhino. CAM-операции и текущее выделение не изменялись.");
+
+            _rhinoCamStatusLabel.Text = string.Format(
+                "Проверка завершена. Найдено объектов: {0}.",
+                result.ObjectCount);
+            _rhinoCamReportArea.Text = report.ToString();
         }
 
         private Control BuildOffsetTab()
