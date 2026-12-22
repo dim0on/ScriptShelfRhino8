@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Linq;
 
 namespace ScriptShelfRhino8.Services
 {
@@ -143,7 +144,7 @@ namespace ScriptShelfRhino8.Services
                 return type.GetMethods(
                         BindingFlags.Public | BindingFlags.NonPublic |
                         BindingFlags.Static | BindingFlags.FlattenHierarchy)
-                    .FirstOrDefaultCompat(method =>
+                    .FirstOrDefault(method =>
                         string.Equals(method.Name, name, StringComparison.Ordinal) &&
                         method.GetParameters().Length == 0);
             }
@@ -201,16 +202,6 @@ namespace ScriptShelfRhino8.Services
             return result;
         }
 
-        private static bool FirstOrDefaultCompat<T>(this IEnumerable<T> items, Func<T, bool> predicate)
-        {
-            foreach (T item in items)
-            {
-                if (predicate(item))
-                    return true;
-            }
-
-            return false;
-        }
     }
 }
 #endif
