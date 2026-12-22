@@ -22,10 +22,13 @@ namespace ScriptShelfRhino8.Commands
                 getObject.SetCommandPrompt("Выберите один замкнутый плоский контур для изоляции");
                 getObject.GeometryFilter = ObjectType.Curve;
                 getObject.SubObjectSelect = false;
+                getObject.EnableClearObjectsOnEntry(false);
+                getObject.EnableUnselectObjectsOnExit(false);
+                getObject.DeselectAllBeforePostSelect = false;
                 getObject.EnablePreSelect(true, true);
                 getObject.EnablePostSelect(true);
 
-                GetResult getResult = getObject.Get();
+                GetResult getResult = getObject.GetMultiple(1, 1);
                 if (getResult != GetResult.Object)
                     return getResult == GetResult.Cancel ? Result.Cancel : Result.Failure;
 
