@@ -23,15 +23,12 @@ namespace ScriptShelfRhino8.Commands
                 RhinoApp.WriteLine("ScriptShelf RhinoCAM diagnostics: " + result.Summary);
                 RhinoApp.WriteLine("Report: " + result.OutputPath);
 
-                if (!result.AssemblyFound && result.CamEvidenceFound)
+                if (!result.AssemblyFound)
                 {
                     RhinoApp.WriteLine(
-                        "Найдены CAM-компоненты с другими именами. Смотрите список сборок/модулей в отчёте.");
-                }
-                else if (!result.AssemblyFound)
-                {
+                        "MecSoftCAMNet не подключена. В отчёте проверьте раздел MANAGED API ASSEMBLY LOAD и строку LOAD ERROR.");
                     RhinoApp.WriteLine(
-                        "В этом процессе не обнаружены CAM-сборки/модули. Проверьте сессию Rhino и откройте Machining Job.");
+                        "Загрузчик не запускал Initialize(), не создавал MOp и не изменял CAM-проект.");
                 }
 
                 return Result.Success;
