@@ -17,11 +17,12 @@ namespace ScriptShelfRhino8.UI
     {
         private readonly TextBox _folderBox;
         private readonly TextBox _searchBox;
-        private readonly TextBox _offsetDistanceBox;
         private readonly TextBox _parentLayerBox;
-        private readonly TextArea _offsetLayerNamesBox;
         private readonly Label _statusLabel;
         private readonly Scrollable _scrollable;
+        private readonly StackLayout _offsetRowsLayout;
+        private readonly List<OffsetStepInput> _offsetStepInputs = new List<OffsetStepInput>();
+
         private FileSystemWatcher _watcher;
         private System.Threading.Timer _refreshTimer;
         private List<ScriptEntry> _scripts = new List<ScriptEntry>();
@@ -31,19 +32,44 @@ namespace ScriptShelfRhino8.UI
         {
             _folderBox = new TextBox();
             _searchBox = new TextBox { PlaceholderText = "Поиск по названию, описанию или категории…" };
-            _offsetDistanceBox = new TextBox { Text = "1.0", PlaceholderText = "Например: 2; 4; 1.5" };
-            _parentLayerBox = new TextBox();
-            _offsetLayerNamesBox = new TextArea { Text = "Offset_1", Height = 70 };
             _statusLabel = new Label { Text = "Выберите папку со скриптами." };
             _scrollable = new Scrollable
             {
-                // Keep the content at its natural height: only the scroll area grows with the panel.
                 ExpandContentHeight = false,
                 ExpandContentWidth = true
             };
+            _offsetRowsLayout = new StackLayout
+            {
+                Orientation = Orientation.Vertical,
+                Spacing = 4,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch
+            };
+
+            string parentLayer;
+            string[] distances;
+            string[] layerNames;
+            ScriptShelfSettings.LoadOffsetSettings(out parentLayer, out distances, out layerNames);
+
+            _parentLayerBox = new TextBox { Text = parentLayer ?? string.Empty };
+            _parentLayerBox.TextChanged += (s, e) => SaveOffsetSettings();
+
+            int rowCount = Math.Min(
+                distances != null ? distances.Length : 0,
+                layerNames != null ? layerNames.Length : 0);
+
+            for (int i = 0; i < rowCount; i++)
+                _offsetStepInputs.Add(CreateOffsetStep(distances[i], layerNames[i]));
+
+            if (_offsetStepInputs.Count == 0)
+                _offsetStepInputs.Add(CreateOffsetStep("1.0", "Offset_1"));
 
             BuildUi();
-            _refreshTimer = new System.Threading.Timer(_ => DispatchRefresh(), null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+
+            _refreshTimer = new System.Threading.Timer(
+                _ => DispatchRefresh(),
+                null,
+                System.Threading.Timeout.Infinite,
+                System.Threading.Timeout.Infinite);
 
             _currentFolder = ScriptShelfSettings.LoadFolder();
             _folderBox.Text = _currentFolder;
@@ -54,19 +80,21 @@ namespace ScriptShelfRhino8.UI
 
         private void BuildUi()
         {
+            var scriptsLayout = new DynamicLayout
+            {
+                Padding = new Padding(8),
+                Spacing = new Size(5, 5)
+            };
+
             var browseButton = new Button { Text = "Обзор…" };
             var applyButton = new Button { Text = "Подключить папку" };
             var refreshButton = new Button { Text = "Обновить" };
             var openFolderButton = new Button { Text = "Открыть папку" };
-            var offsetInButton = new Button { Text = "Внутрь контура" };
-            var offsetOutButton = new Button { Text = "Наружу контура" };
 
             browseButton.Click += OnBrowseFolder;
             applyButton.Click += (s, e) => ApplyFolder(_folderBox.Text, true);
             refreshButton.Click += (s, e) => RefreshCatalog();
             openFolderButton.Click += (s, e) => OpenCurrentFolder();
-            offsetInButton.Click += (s, e) => RunOffset(true);
-            offsetOutButton.Click += (s, e) => RunOffset(false);
 
             var folderButtons = new StackLayout
             {
@@ -90,6 +118,42 @@ namespace ScriptShelfRhino8.UI
                 }
             };
 
+            scriptsLayout.AddRow(new Label { Text = "Папка скриптов" });
+            scriptsLayout.AddRow(_folderBox);
+            scriptsLayout.AddRow(folderButtons);
+            scriptsLayout.AddRow(actionButtons);
+            scriptsLayout.AddRow(new Label { Text = "Фильтр" });
+            scriptsLayout.AddRow(_searchBox);
+            scriptsLayout.AddRow(_statusLabel);
+            scriptsLayout.Add(_scrollable, true, true);
+
+            var tabs = new TabControl();
+            tabs.Pages.Add(new TabPage
+            {
+                Text = "Скрипты",
+                Content = scriptsLayout
+            });
+            tabs.Pages.Add(new TabPage
+            {
+                Text = "Оффсет",
+                Content = BuildOffsetTab()
+            });
+
+            Content = tabs;
+        }
+
+        private Control BuildOffsetTab()
+        {
+            var offsetInButton = new Button { Text = "Внутрь контура" };
+            var offsetOutButton = new Button { Text = "Наружу контура" };
+            var addStepButton = new Button { Text = "Добавить шаг" };
+            var importButton = new Button { Text = "Вставить из Excel…" };
+
+            offsetInButton.Click += (s, e) => RunOffset(true);
+            offsetOutButton.Click += (s, e) => RunOffset(false);
+            addStepButton.Click += (s, e) => AddOffsetStep();
+            importButton.Click += (s, e) => ImportOffsetSteps();
+
             var offsetButtons = new StackLayout
             {
                 Orientation = Orientation.Horizontal,
@@ -101,103 +165,461 @@ namespace ScriptShelfRhino8.UI
                 }
             };
 
+            var stepButtons = new StackLayout
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Items =
+                {
+                    new StackLayoutItem(addStepButton, true),
+                    new StackLayoutItem(importButton, true)
+                }
+            };
+
+            RenderOffsetRows();
+
             var layout = new DynamicLayout
             {
                 Padding = new Padding(8),
                 Spacing = new Size(5, 5)
             };
-            layout.AddRow(new Label { Text = "Папка скриптов" });
-            layout.AddRow(_folderBox);
-            layout.AddRow(folderButtons);
-            layout.AddRow(actionButtons);
-            layout.AddRow(new Label { Text = "Оффсет замкнутых плоских кривых" });
-            layout.AddRow(new Label { Text = "Расстояния по шагам (единицы модели, через ;)" });
-            layout.AddRow(_offsetDistanceBox);
+
+            layout.AddRow(new Label { Text = "Последовательный оффсет замкнутых плоских кривых" });
             layout.AddRow(new Label { Text = "Родительский слой (необязательно; пусто — корень)" });
             layout.AddRow(_parentLayerBox);
-            layout.AddRow(new Label { Text = "Имя слоя для каждого шага (в том же порядке, через ;)" });
-            layout.AddRow(_offsetLayerNamesBox);
+            layout.AddRow(new Label { Text = "Шаги оффсета — расстояние и слой для каждого шага" });
+            layout.AddRow(_offsetRowsLayout);
+            layout.AddRow(stepButtons);
+            layout.AddRow(new Label
+            {
+                Text = "Порядок строк задаёт последовательность построения. Следующий шаг строится от результата предыдущего."
+            });
             layout.AddRow(offsetButtons);
-            layout.AddRow(new Label { Text = "Фильтр" });
-            layout.AddRow(_searchBox);
-            layout.AddRow(_statusLabel);
-            layout.Add(_scrollable, true, true);
-            Content = layout;
+
+            return new Scrollable
+            {
+                ExpandContentHeight = false,
+                ExpandContentWidth = true,
+                Content = layout
+            };
+        }
+
+        private void RenderOffsetRows()
+        {
+            _offsetRowsLayout.Items.Clear();
+
+            var header = new StackLayout
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                Items =
+                {
+                    new StackLayoutItem(new Label { Text = "Расстояние", Width = 100 }, false),
+                    new StackLayoutItem(new Label { Text = "Имя слоя" }, true),
+                    new StackLayoutItem(new Label { Text = "Порядок", Width = 96 }, false)
+                }
+            };
+            _offsetRowsLayout.Items.Add(new StackLayoutItem(header, false));
+
+            for (int i = 0; i < _offsetStepInputs.Count; i++)
+            {
+                int rowIndex = i;
+                OffsetStepInput step = _offsetStepInputs[i];
+
+                var upButton = new Button
+                {
+                    Text = "↑",
+                    Width = 28,
+                    Enabled = rowIndex > 0,
+                    ToolTip = "Переместить шаг вверх"
+                };
+                var downButton = new Button
+                {
+                    Text = "↓",
+                    Width = 28,
+                    Enabled = rowIndex < _offsetStepInputs.Count - 1,
+                    ToolTip = "Переместить шаг вниз"
+                };
+                var removeButton = new Button
+                {
+                    Text = "×",
+                    Width = 28,
+                    ToolTip = "Удалить шаг"
+                };
+
+                OffsetStepInput capturedStep = step;
+                upButton.Click += (s, e) => MoveOffsetStep(capturedStep, -1);
+                downButton.Click += (s, e) => MoveOffsetStep(capturedStep, 1);
+                removeButton.Click += (s, e) => RemoveOffsetStep(capturedStep);
+
+                var controls = new StackLayout
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 3,
+                    Items =
+                    {
+                        new StackLayoutItem(upButton, false),
+                        new StackLayoutItem(downButton, false),
+                        new StackLayoutItem(removeButton, false)
+                    }
+                };
+
+                var row = new StackLayout
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 4,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Items =
+                    {
+                        new StackLayoutItem(step.DistanceBox, false),
+                        new StackLayoutItem(step.LayerBox, true),
+                        new StackLayoutItem(controls, false)
+                    }
+                };
+
+                _offsetRowsLayout.Items.Add(new StackLayoutItem(row, false));
+            }
+        }
+
+        private OffsetStepInput CreateOffsetStep(string distance, string layerName)
+        {
+            var step = new OffsetStepInput
+            {
+                DistanceBox = new TextBox
+                {
+                    Text = distance ?? string.Empty,
+                    Width = 100,
+                    PlaceholderText = "1.0"
+                },
+                LayerBox = new TextBox
+                {
+                    Text = layerName ?? string.Empty,
+                    PlaceholderText = "Offset_1"
+                }
+            };
+
+            step.DistanceBox.TextChanged += (s, e) => SaveOffsetSettings();
+            step.LayerBox.TextChanged += (s, e) => SaveOffsetSettings();
+            return step;
+        }
+
+        private void AddOffsetStep()
+        {
+            int suffix = 1;
+            string layerName;
+            do
+            {
+                layerName = "Offset_" + suffix.ToString(CultureInfo.InvariantCulture);
+                suffix++;
+            }
+            while (_offsetStepInputs.Any(x =>
+                string.Equals((x.LayerBox.Text ?? string.Empty).Trim(), layerName, StringComparison.CurrentCultureIgnoreCase)));
+
+            _offsetStepInputs.Add(CreateOffsetStep("1.0", layerName));
+            RenderOffsetRows();
+            SaveOffsetSettings();
+        }
+
+        private void RemoveOffsetStep(OffsetStepInput step)
+        {
+            if (_offsetStepInputs.Remove(step))
+            {
+                RenderOffsetRows();
+                SaveOffsetSettings();
+            }
+        }
+
+        private void MoveOffsetStep(OffsetStepInput step, int direction)
+        {
+            int currentIndex = _offsetStepInputs.IndexOf(step);
+            int targetIndex = currentIndex + direction;
+
+            if (currentIndex < 0 || targetIndex < 0 || targetIndex >= _offsetStepInputs.Count)
+                return;
+
+            _offsetStepInputs.RemoveAt(currentIndex);
+            _offsetStepInputs.Insert(targetIndex, step);
+
+            RenderOffsetRows();
+            SaveOffsetSettings();
+        }
+
+        private void SaveOffsetSettings()
+        {
+            try
+            {
+                ScriptShelfSettings.SaveOffsetSettings(
+                    _parentLayerBox.Text,
+                    _offsetStepInputs.Select(x => x.DistanceBox.Text).ToArray(),
+                    _offsetStepInputs.Select(x => x.LayerBox.Text).ToArray());
+            }
+            catch (Exception ex)
+            {
+                RhinoApp.WriteLine("Script Shelf: не удалось сохранить настройки оффсета: {0}", ex.Message);
+            }
+        }
+
+        private void ImportOffsetSteps()
+        {
+            var textArea = new TextArea
+            {
+                Height = 240,
+                PlaceholderText = "1.5\tOffset_1\n2.0\tOffset_2\n3.0\tOffset_3"
+            };
+
+            var dialog = new Dialog
+            {
+                Title = "Импорт шагов оффсета из Excel",
+                Resizable = true,
+                Size = new Size(560, 390)
+            };
+
+            bool accepted = false;
+            var importButton = new Button { Text = "Импортировать и заменить шаги" };
+            var cancelButton = new Button { Text = "Отмена" };
+
+            importButton.Click += (s, e) =>
+            {
+                accepted = true;
+                dialog.Close();
+            };
+            cancelButton.Click += (s, e) => dialog.Close();
+
+            var buttons = new StackLayout
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Items =
+                {
+                    new StackLayoutItem(importButton, true),
+                    new StackLayoutItem(cancelButton, true)
+                }
+            };
+
+            var dialogLayout = new DynamicLayout
+            {
+                Padding = new Padding(10),
+                Spacing = new Size(5, 5)
+            };
+            dialogLayout.AddRow(new Label
+            {
+                Text = "Скопируйте из Excel два столбца: расстояние и имя слоя. " +
+                       "Вставьте их ниже. Строка заголовков «Расстояние / Слой» допускается."
+            });
+            dialogLayout.AddRow(textArea);
+            dialogLayout.AddRow(buttons);
+
+            dialog.Content = dialogLayout;
+            dialog.DefaultButton = importButton;
+            dialog.AbortButton = cancelButton;
+            dialog.ShowModal(RhinoEtoApp.MainWindow);
+
+            if (!accepted)
+                return;
+
+            List<Tuple<string, string>> importedRows;
+            string error;
+            if (!TryParseExcelRows(textArea.Text, out importedRows, out error))
+            {
+                MessageBox.Show(
+                    error,
+                    "Script Shelf — импорт Excel",
+                    MessageBoxType.Warning);
+                return;
+            }
+
+            _offsetStepInputs.Clear();
+            foreach (Tuple<string, string> row in importedRows)
+                _offsetStepInputs.Add(CreateOffsetStep(row.Item1, row.Item2));
+
+            RenderOffsetRows();
+            SaveOffsetSettings();
+        }
+
+        private static bool TryParseExcelRows(
+            string text,
+            out List<Tuple<string, string>> rows,
+            out string error)
+        {
+            rows = new List<Tuple<string, string>>();
+            error = string.Empty;
+
+            string normalized = (text ?? string.Empty)
+                .Replace("\r\n", "\n")
+                .Replace('\r', '\n');
+
+            string[] lines = normalized.Split('\n');
+            bool firstNonEmptyLine = true;
+            int lineNumber = 0;
+
+            foreach (string line in lines)
+            {
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+
+                lineNumber++;
+                string[] cells = line.Split('\t');
+
+                if (firstNonEmptyLine)
+                {
+                    firstNonEmptyLine = false;
+                    if (cells.Length >= 2 && IsDistanceHeader(cells[0]) && IsLayerHeader(cells[1]))
+                        continue;
+                }
+
+                if (cells.Length < 2)
+                {
+                    error = string.Format(
+                        "Строка {0}: не найдены два столбца. Скопируйте из Excel одновременно расстояние и имя слоя.",
+                        lineNumber);
+                    return false;
+                }
+
+                if (cells.Skip(2).Any(x => !string.IsNullOrWhiteSpace(x)))
+                {
+                    error = string.Format(
+                        "Строка {0}: обнаружено больше двух заполненных столбцов. Нужны только расстояние и имя слоя.",
+                        lineNumber);
+                    return false;
+                }
+
+                string distanceText = cells[0].Trim();
+                string layerName = cells[1].Trim();
+
+                if (distanceText.Length == 0 || layerName.Length == 0)
+                {
+                    error = string.Format(
+                        "Строка {0}: расстояние и имя слоя должны быть заполнены.",
+                        lineNumber);
+                    return false;
+                }
+
+                double distance;
+                if (!TryParseDistance(distanceText, out distance) || distance <= 0.0)
+                {
+                    error = string.Format(
+                        "Строка {0}: некорректное положительное расстояние «{1}».",
+                        lineNumber,
+                        distanceText);
+                    return false;
+                }
+
+                rows.Add(Tuple.Create(distanceText, layerName));
+            }
+
+            if (rows.Count == 0)
+            {
+                error = "Не найдено ни одной строки для импорта.";
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool IsDistanceHeader(string value)
+        {
+            string text = (value ?? string.Empty).Trim();
+            return text.Equals("расстояние", StringComparison.CurrentCultureIgnoreCase) ||
+                   text.Equals("distance", StringComparison.CurrentCultureIgnoreCase) ||
+                   text.Equals("dist", StringComparison.CurrentCultureIgnoreCase);
+        }
+
+        private static bool IsLayerHeader(string value)
+        {
+            string text = (value ?? string.Empty).Trim();
+            return text.Equals("слой", StringComparison.CurrentCultureIgnoreCase) ||
+                   text.Equals("имя слоя", StringComparison.CurrentCultureIgnoreCase) ||
+                   text.Equals("layer", StringComparison.CurrentCultureIgnoreCase) ||
+                   text.Equals("layer name", StringComparison.CurrentCultureIgnoreCase);
         }
 
         private void RunOffset(bool inward)
         {
-            string value = (_offsetDistanceBox.Text ?? string.Empty).Trim();
-            if (value.Length == 0)
+            if (_offsetStepInputs.Count == 0)
             {
                 MessageBox.Show(
-                    "Укажите одно или несколько расстояний через точку с запятой.",
+                    "Добавьте хотя бы один шаг оффсета.",
                     "Script Shelf — Offset",
                     MessageBoxType.Warning);
                 return;
             }
 
-            string[] distanceTokens = value.Split(';');
             var distances = new List<double>();
+            var layerNames = new List<string>();
 
-            foreach (string token in distanceTokens)
+            for (int i = 0; i < _offsetStepInputs.Count; i++)
             {
-                string part = token.Trim();
+                OffsetStepInput step = _offsetStepInputs[i];
+                string distanceText = (step.DistanceBox.Text ?? string.Empty).Trim();
                 double distance;
 
-                bool parsed =
-                    double.TryParse(part, NumberStyles.Float, CultureInfo.CurrentCulture, out distance) ||
-                    double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out distance);
-
-                if (part.Length == 0 || !parsed || double.IsNaN(distance) ||
-                    double.IsInfinity(distance) || distance <= 0.0)
+                if (!TryParseDistance(distanceText, out distance) || distance <= 0.0)
                 {
                     MessageBox.Show(
-                        "Некорректное расстояние: \"" + part + "\".\n" +
-                        "Введите положительные числа через точку с запятой, например: 2; 4; 1.5",
+                        string.Format(
+                            "Некорректное расстояние в строке {0}: «{1}».\nВведите положительное число.",
+                            i + 1,
+                            distanceText),
+                        "Script Shelf — Offset",
+                        MessageBoxType.Warning);
+                    return;
+                }
+
+                string layerName = (step.LayerBox.Text ?? string.Empty).Trim();
+                if (layerName.Length == 0)
+                {
+                    MessageBox.Show(
+                        string.Format("Укажите имя слоя для шага {0}.", i + 1),
+                        "Script Shelf — Offset",
+                        MessageBoxType.Warning);
+                    return;
+                }
+
+                if (layerName.Contains("::"))
+                {
+                    MessageBox.Show(
+                        string.Format(
+                            "В имени слоя шага {0} нельзя использовать разделитель «::».\nДля вложенности используйте поле родительского слоя.",
+                            i + 1),
                         "Script Shelf — Offset",
                         MessageBoxType.Warning);
                     return;
                 }
 
                 distances.Add(distance);
+                layerNames.Add(layerName);
             }
 
-            string layerText = (_offsetLayerNamesBox.Text ?? string.Empty).Trim();
-            string[] layerNames = layerText
-                .Split(';')
-                .Select(x => x.Replace("\r", " ").Replace("\n", " ").Trim())
-                .ToArray();
-
-            if (layerNames.Length != distances.Count || layerNames.Any(string.IsNullOrWhiteSpace))
+            string parentLayer = (_parentLayerBox.Text ?? string.Empty).Trim();
+            if (parentLayer.Contains(";"))
             {
                 MessageBox.Show(
-                    string.Format(
-                        "Количество имён слоёв должно совпадать с количеством расстояний.\nРасстояний: {0}; имён слоёв: {1}.",
-                        distances.Count,
-                        layerNames.Count(x => !string.IsNullOrWhiteSpace(x))),
+                    "В поле родительского слоя укажите один путь. Для вложенности используйте разделитель «::».",
                     "Script Shelf — Offset",
                     MessageBoxType.Warning);
                 return;
             }
 
-            if (layerNames.Any(x => x.Contains("::")))
-            {
-                MessageBox.Show(
-                    "В имени дочернего слоя нельзя использовать разделитель \"::\".\n" +
-                    "Для вложенности используйте поле родительского слоя.",
-                    "Script Shelf — Offset",
-                    MessageBoxType.Warning);
-                return;
-            }
+            SaveOffsetSettings();
 
             ScriptShelfOffsetCommand.SetPendingOffset(
                 distances.ToArray(),
                 inward,
-                (_parentLayerBox.Text ?? string.Empty).Trim(),
-                layerNames);
+                parentLayer,
+                layerNames.ToArray());
 
             RhinoApp.RunScript("_ScriptShelfOffset", false);
+        }
+
+        private static bool TryParseDistance(string text, out double distance)
+        {
+            bool parsed =
+                double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out distance) ||
+                double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out distance);
+
+            return parsed &&
+                   !double.IsNaN(distance) &&
+                   !double.IsInfinity(distance);
         }
 
         private void OnBrowseFolder(object sender, EventArgs e)
@@ -373,7 +795,6 @@ namespace ScriptShelfRhino8.UI
                 return;
             }
 
-            // Files are never executed during scan; only an explicit button click runs the selected script.
             ScriptShelfPlugin.SetPendingScript(script.FullPath);
             RhinoApp.RunScript("_ScriptShelfRun", false);
         }
@@ -395,6 +816,12 @@ namespace ScriptShelfRhino8.UI
             {
                 MessageBox.Show(ex.Message, "Script Shelf", MessageBoxType.Error);
             }
+        }
+
+        private sealed class OffsetStepInput
+        {
+            public TextBox DistanceBox { get; set; }
+            public TextBox LayerBox { get; set; }
         }
     }
 }
