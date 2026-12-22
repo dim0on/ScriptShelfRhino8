@@ -18,6 +18,8 @@ namespace ScriptShelfRhino8.UI
         private readonly TextBox _folderBox;
         private readonly TextBox _searchBox;
         private readonly TextBox _offsetDistanceBox;
+        private readonly TextBox _parentLayerBox;
+        private readonly TextArea _offsetLayerNamesBox;
         private readonly Label _statusLabel;
         private readonly Scrollable _scrollable;
         private FileSystemWatcher _watcher;
@@ -29,7 +31,9 @@ namespace ScriptShelfRhino8.UI
         {
             _folderBox = new TextBox();
             _searchBox = new TextBox { PlaceholderText = "Поиск по названию, описанию или категории…" };
-            _offsetDistanceBox = new TextBox { Text = "1.0" };
+            _offsetDistanceBox = new TextBox { Text = "1.0; 2.0; 3.0" };
+            _parentLayerBox = new TextBox();
+            _offsetLayerNamesBox = new TextArea { Text = "Offset_1; Offset_2; Offset_3", Height = 70 };
             _statusLabel = new Label { Text = "Выберите папку со скриптами." };
             _scrollable = new Scrollable
             {
@@ -107,8 +111,12 @@ namespace ScriptShelfRhino8.UI
             layout.AddRow(folderButtons);
             layout.AddRow(actionButtons);
             layout.AddRow(new Label { Text = "Оффсет замкнутых плоских кривых" });
-            layout.AddRow(new Label { Text = "Расстояние (единицы модели)" });
+            layout.AddRow(new Label { Text = "Расстояния по шагам (единицы модели, через ;)" });
             layout.AddRow(_offsetDistanceBox);
+            layout.AddRow(new Label { Text = "Родительский слой (необязательно; пусто — корень)" });
+            layout.AddRow(_parentLayerBox);
+            layout.AddRow(new Label { Text = "Имя слоя для каждого шага (в том же порядке, через ;)" });
+            layout.AddRow(_offsetLayerNamesBox);
             layout.AddRow(offsetButtons);
             layout.AddRow(new Label { Text = "Фильтр" });
             layout.AddRow(_searchBox);
@@ -120,22 +128,75 @@ namespace ScriptShelfRhino8.UI
         private void RunOffset(bool inward)
         {
             string value = (_offsetDistanceBox.Text ?? string.Empty).Trim();
-            double distance;
-
-            bool parsed =
-                double.TryParse(value, NumberStyles.Float, CultureInfo.CurrentCulture, out distance) ||
-                double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out distance);
-
-            if (!parsed || double.IsNaN(distance) || double.IsInfinity(distance) || distance <= 0.0)
+            if (value.Length == 0)
             {
                 MessageBox.Show(
-                    "Укажите положительное числовое расстояние оффсета.",
+                    "Укажите одно или несколько расстояний через точку с запятой.",
                     "Script Shelf — Offset",
                     MessageBoxType.Warning);
                 return;
             }
 
-            ScriptShelfOffsetCommand.SetPendingOffset(distance, inward);
+            string[] distanceTokens = value.Split(';');
+            var distances = new List<double>();
+
+            foreach (string token in distanceTokens)
+            {
+                string part = token.Trim();
+                double distance;
+
+                bool parsed =
+                    double.TryParse(part, NumberStyles.Float, CultureInfo.CurrentCulture, out distance) ||
+                    double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out distance);
+
+                if (part.Length == 0 || !parsed || double.IsNaN(distance) ||
+                    double.IsInfinity(distance) || distance <= 0.0)
+                {
+                    MessageBox.Show(
+                        "Некорректное расстояние: \"" + part + "\".\n" +
+                        "Введите положительные числа через точку с запятой, например: 2; 4; 1.5",
+                        "Script Shelf — Offset",
+                        MessageBoxType.Warning);
+                    return;
+                }
+
+                distances.Add(distance);
+            }
+
+            string layerText = (_offsetLayerNamesBox.Text ?? string.Empty).Trim();
+            string[] layerNames = layerText
+                .Split(';')
+                .Select(x => x.Replace("\\r", " ").Replace("\\n", " ").Trim())
+                .ToArray();
+
+            if (layerNames.Length != distances.Count || layerNames.Any(string.IsNullOrWhiteSpace))
+            {
+                MessageBox.Show(
+                    string.Format(
+                        "Количество имён слоёв должно совпадать с количеством расстояний.\nРасстояний: {0}; имён слоёв: {1}.",
+                        distances.Count,
+                        layerNames.Count(x => !string.IsNullOrWhiteSpace(x))),
+                    "Script Shelf — Offset",
+                    MessageBoxType.Warning);
+                return;
+            }
+
+            if (layerNames.Any(x => x.Contains("::")))
+            {
+                MessageBox.Show(
+                    "В имени дочернего слоя нельзя использовать разделитель \"::\".\n" +
+                    "Для вложенности используйте поле родительского слоя.",
+                    "Script Shelf — Offset",
+                    MessageBoxType.Warning);
+                return;
+            }
+
+            ScriptShelfOffsetCommand.SetPendingOffset(
+                distances.ToArray(),
+                inward,
+                (_parentLayerBox.Text ?? string.Empty).Trim(),
+                layerNames);
+
             RhinoApp.RunScript("_ScriptShelfOffset", false);
         }
 
