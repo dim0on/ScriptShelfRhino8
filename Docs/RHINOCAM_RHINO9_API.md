@@ -86,7 +86,10 @@ Implementation:
 - Button in the RhinoCAM tab of the `net10.0` build.
 
 The diagnostic:
-- finds an already-loaded assembly by the simple name `MecSoftCAMNet` in `AppDomain.CurrentDomain.GetAssemblies()`;
+- lists already-loaded .NET assemblies whose names or paths contain CAM/MecSoft/RhinoCAM;
+- scans already-loaded assembly metadata for types in the `MecSoftCAM` namespace, even when the assembly filename is different;
+- lists CAM/MecSoft/RhinoCAM native modules loaded into the current Rhino process and records the .NET AssemblyLoadContext;
+- distinguishes exact `MecSoftCAMNet` presence from alternate CAM module evidence;
 - does not load the protected DLL from disk;
 - does not call `MecSoftCAM.API.Initialize()` or `Uninitialize()`;
 - does not invoke manager getters, constructors, CAM API methods, regeneration, or postprocessing;
