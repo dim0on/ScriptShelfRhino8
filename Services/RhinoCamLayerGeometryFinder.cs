@@ -10,8 +10,8 @@ namespace ScriptShelfRhino8.Services
     {
         public bool Success { get; set; }
         public string Error { get; set; }
-        public string RequestedLayerFullPath { get; set; }
         public bool IncludeChildLayers { get; set; }
+        public List<string> RequestedLayerFullPaths { get; } = new List<string>();
         public int LayerTableSlotCount { get; set; }
         public int LayerTableActiveCount { get; set; }
         public int EnumeratedLayerCount { get; set; }
@@ -35,7 +35,7 @@ namespace ScriptShelfRhino8.Services
 
         public static RhinoCamLayerPreviewResult Preview(
             RhinoDoc doc,
-            int targetLayerIndex,
+            IEnumerable<int> targetLayerIndices,
             bool includeChildLayers)
         {
             var result = new RhinoCamLayerPreviewResult
@@ -67,23 +67,46 @@ namespace ScriptShelfRhino8.Services
 
             result.EnumeratedLayerCount = allLayers.Count;
 
-            Layer targetLayer = allLayers.FirstOrDefault(layer => layer.Index == targetLayerIndex);
-            if (targetLayer == null)
+            var requestedIndices = new HashSet<int>(
+                targetLayerIndices ?? Enumerable.Empty<int>());
+
+            if (requestedIndices.Count == 0)
             {
-                result.Error = "Выбранный слой больше не существует. Обновите список слоёв.";
+                result.Error = "Не выбраны слои для предварительного просмотра.";
                 return result;
             }
 
-            result.RequestedLayerFullPath = targetLayer.FullPath;
+            var requestedLayers = allLayers
+                .Where(layer => requestedIndices.Contains(layer.Index))
+                .OrderBy(layer => layer.FullPath, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(layer => layer.Index)
+                .ToList();
 
-            string childPrefix = targetLayer.FullPath + LayerPathSeparator;
+            if (requestedLayers.Count != requestedIndices.Count)
+            {
+                var missingIndices = requestedIndices
+                    .Except(requestedLayers.Select(layer => layer.Index))
+                    .OrderBy(index => index);
+
+                result.Error =
+                    "Некоторые выбранные слои больше не существуют (индексы: " +
+                    string.Join(", ", missingIndices) +
+                    "). Обновите список слоёв.";
+                return result;
+            }
+
+            result.RequestedLayerFullPaths.AddRange(requestedLayers.Select(layer =>
+                string.Format("{0} [индекс {1}]", layer.FullPath, layer.Index)));
+
+            // Each document layer is included once, even when both a parent layer
+            // and one or more of its descendants are selected.
             var matchingLayers = allLayers
                 .Where(layer =>
-                    layer.Index == targetLayerIndex ||
-                    (includeChildLayers &&
-                     layer.FullPath.StartsWith(
-                         childPrefix,
-                         StringComparison.OrdinalIgnoreCase)))
+                    requestedIndices.Contains(layer.Index) ||
+                    (includeChildLayers && requestedLayers.Any(root =>
+                        layer.FullPath.StartsWith(
+                            root.FullPath + LayerPathSeparator,
+                            StringComparison.OrdinalIgnoreCase))))
                 .OrderBy(layer => layer.FullPath, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(layer => layer.Index)
                 .ToList();
