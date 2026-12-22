@@ -16,55 +16,112 @@ namespace ScriptShelfRhino8.Commands
     {
         private static readonly object PendingLock = new object();
         private static bool _hasPendingOffset;
-        private static double _pendingDistance;
+        private static double[] _pendingDistances;
         private static bool _pendingInward;
+        private static string _pendingParentLayerName;
+        private static string[] _pendingLayerNames;
 
         public override string EnglishName => "ScriptShelfOffset";
 
-        public static void SetPendingOffset(double distance, bool inward)
+        public static void SetPendingOffset(
+            double[] distances,
+            bool inward,
+            string parentLayerName,
+            string[] layerNames)
         {
             lock (PendingLock)
             {
-                _pendingDistance = distance;
+                _pendingDistances = distances != null ? (double[])distances.Clone() : new double[0];
                 _pendingInward = inward;
+                _pendingParentLayerName = parentLayerName ?? string.Empty;
+                _pendingLayerNames = layerNames != null ? (string[])layerNames.Clone() : new string[0];
                 _hasPendingOffset = true;
             }
         }
 
-        private static bool TryTakePendingOffset(out double distance, out bool inward)
+        private static bool TryTakePendingOffset(
+            out double[] distances,
+            out bool inward,
+            out string parentLayerName,
+            out string[] layerNames)
         {
             lock (PendingLock)
             {
-                distance = _pendingDistance;
+                distances = _pendingDistances != null ? (double[])_pendingDistances.Clone() : new double[0];
                 inward = _pendingInward;
+                parentLayerName = _pendingParentLayerName ?? string.Empty;
+                layerNames = _pendingLayerNames != null ? (string[])_pendingLayerNames.Clone() : new string[0];
+
                 bool available = _hasPendingOffset;
                 _hasPendingOffset = false;
+                _pendingDistances = null;
+                _pendingParentLayerName = null;
+                _pendingLayerNames = null;
                 return available;
             }
         }
 
         protected override Result RunCommand(RhinoDoc doc, RunMode mode)
         {
-            double distance;
+            double[] distances;
             bool inward;
+            string parentLayerName;
+            string[] layerNames;
 
-            if (!TryTakePendingOffset(out distance, out inward))
+            if (!TryTakePendingOffset(out distances, out inward, out parentLayerName, out layerNames))
             {
                 RhinoApp.WriteLine("Script Shelf: запускайте оффсет кнопками панели Script Shelf.");
                 return Result.Failure;
             }
 
-            if (double.IsNaN(distance) || double.IsInfinity(distance) || distance <= doc.ModelAbsoluteTolerance)
+            if (distances == null || distances.Length == 0 ||
+                layerNames == null || layerNames.Length != distances.Length)
             {
                 MessageBox.Show(
-                    "Расстояние должно быть больше допуска модели.",
+                    "Для каждого расстояния должно быть указано ровно одно имя слоя.",
+                    "Script Shelf — Offset",
+                    MessageBoxType.Warning);
+                return Result.Failure;
+            }
+
+            double tolerance = doc.ModelAbsoluteTolerance;
+            for (int i = 0; i < distances.Length; i++)
+            {
+                if (double.IsNaN(distances[i]) || double.IsInfinity(distances[i]) ||
+                    distances[i] <= tolerance)
+                {
+                    MessageBox.Show(
+                        string.Format(
+                            "Расстояние шага {0} должно быть больше допуска модели ({1}).",
+                            i + 1,
+                            tolerance),
+                        "Script Shelf — Offset",
+                        MessageBoxType.Warning);
+                    return Result.Failure;
+                }
+
+                if (string.IsNullOrWhiteSpace(layerNames[i]) || layerNames[i].Contains("::"))
+                {
+                    MessageBox.Show(
+                        string.Format("Имя слоя для шага {0} пустое или содержит недопустимый разделитель ::.", i + 1),
+                        "Script Shelf — Offset",
+                        MessageBoxType.Warning);
+                    return Result.Failure;
+                }
+            }
+
+            parentLayerName = (parentLayerName ?? string.Empty).Trim();
+            if (parentLayerName.Contains(";"))
+            {
+                MessageBox.Show(
+                    "В поле родительского слоя укажите один путь слоя. Для вложенных слоёв используйте разделитель ::.",
                     "Script Shelf — Offset",
                     MessageBoxType.Warning);
                 return Result.Failure;
             }
 
             var getObject = new GetObject();
-            getObject.SetCommandPrompt("Выберите объекты для оффсета; поддерживаются замкнутые плоские кривые");
+            getObject.SetCommandPrompt("Выберите объекты для последовательного оффсета; поддерживаются замкнутые плоские кривые");
             getObject.GeometryFilter = ObjectType.AnyObject;
             getObject.GroupSelect = true;
             getObject.SubObjectSelect = false;
@@ -78,11 +135,25 @@ namespace ScriptShelfRhino8.Commands
             if (selectionResult != GetResult.Object)
                 return getObject.CommandResult();
 
-            double tolerance = doc.ModelAbsoluteTolerance;
+            // Create the optional parent path once. AddPath reuses existing layers and creates missing ancestors.
+            if (parentLayerName.Length > 0)
+            {
+                int parentIndex = doc.Layers.AddPath(parentLayerName);
+                if (parentIndex < 0)
+                {
+                    MessageBox.Show(
+                        "Не удалось создать или найти родительский слой:\n" + parentLayerName,
+                        "Script Shelf — Offset",
+                        MessageBoxType.Warning);
+                    return Result.Failure;
+                }
+            }
+
             int sourceCount = getObject.ObjectCount;
             int createdCount = 0;
             var createdIds = new List<Guid>();
             var warnings = new List<string>();
+            int[] layerIndices = Enumerable.Repeat(-1, distances.Length).ToArray();
 
             for (int i = 0; i < sourceCount; i++)
             {
@@ -96,107 +167,156 @@ namespace ScriptShelfRhino8.Commands
                     continue;
                 }
 
-                Curve curve = objectRef.Curve();
-                if (curve == null)
+                Curve sourceCurve = objectRef.Curve();
+                if (sourceCurve == null)
                 {
                     warnings.Add(label + ": объект не является кривой.");
                     continue;
                 }
 
-                if (!curve.IsValid)
+                if (!sourceCurve.IsValid)
                 {
                     warnings.Add(label + ": кривая некорректна.");
                     continue;
                 }
 
-                if (!curve.IsClosed)
+                if (!sourceCurve.IsClosed)
                 {
                     warnings.Add(label + ": контур не замкнут.");
                     continue;
                 }
 
-                Plane plane;
-                if (!curve.TryGetPlane(out plane, tolerance))
+                // Every next step offsets the result(s) of the previous step, not the original source.
+                var currentCurves = new List<Curve> { sourceCurve.DuplicateCurve() };
+
+                for (int step = 0; step < distances.Length; step++)
                 {
-                    warnings.Add(label + ": контур не является плоским.");
-                    continue;
-                }
+                    var nextCurves = new List<Curve>();
 
-                CurveOrientation orientation = curve.ClosedCurveOrientation(plane);
-                if (orientation == CurveOrientation.Undefined)
-                {
-                    warnings.Add(label + ": невозможно определить внутреннюю сторону (возможны самопересечения).");
-                    continue;
-                }
-
-                // RhinoCommon's signed-distance convention for this overload is opposite
-                // to the intuitive left-side assumption used in the original implementation.
-                // Invert the sign so the requested inside/outside direction is respected.
-                bool counterClockwise = orientation == CurveOrientation.CounterClockwise;
-                double signedDistance = inward
-                    ? (counterClockwise ? -distance : distance)
-                    : (counterClockwise ? distance : -distance);
-
-                Curve[] rawOffsets;
-                try
-                {
-                    rawOffsets = curve.Offset(
-                        plane,
-                        signedDistance,
-                        tolerance,
-                        CurveOffsetCornerStyle.Sharp);
-                }
-                catch (Exception ex)
-                {
-                    warnings.Add(label + ": ошибка при построении оффсета — " + ex.Message);
-                    continue;
-                }
-
-                if (rawOffsets == null || rawOffsets.Length == 0)
-                {
-                    warnings.Add(label + ": оффсет на этом расстоянии построить невозможно.");
-                    continue;
-                }
-
-                Curve[] joinedOffsets = Curve.JoinCurves(rawOffsets, tolerance);
-                Curve[] candidates = joinedOffsets != null && joinedOffsets.Length > 0
-                    ? joinedOffsets
-                    : rawOffsets;
-
-                if (candidates.Any(c => c == null || !c.IsValid || !c.IsClosed))
-                {
-                    warnings.Add(label + ": результат оффсета получился разомкнутым или некорректным; этот контур пропущен.");
-                    continue;
-                }
-
-                var idsForSource = new List<Guid>();
-                bool addFailed = false;
-
-                foreach (Curve offsetCurve in candidates)
-                {
-                    ObjectAttributes attributes = sourceObject.Attributes.Duplicate();
-                    Guid newId = doc.Objects.AddCurve(offsetCurve, attributes);
-
-                    if (newId == Guid.Empty)
+                    foreach (Curve inputCurve in currentCurves)
                     {
-                        addFailed = true;
-                        break;
+                        if (inputCurve == null || !inputCurve.IsValid || !inputCurve.IsClosed)
+                        {
+                            warnings.Add(label + ", шаг " + (step + 1) + ": входной контур некорректен или разомкнут; ветка пропущена.");
+                            continue;
+                        }
+
+                        Plane plane;
+                        if (!inputCurve.TryGetPlane(out plane, tolerance))
+                        {
+                            warnings.Add(label + ", шаг " + (step + 1) + ": контур перестал быть плоским; ветка пропущена.");
+                            continue;
+                        }
+
+                        CurveOrientation orientation = inputCurve.ClosedCurveOrientation(plane);
+                        if (orientation == CurveOrientation.Undefined)
+                        {
+                            warnings.Add(label + ", шаг " + (step + 1) + ": невозможно определить внутреннюю сторону; ветка пропущена.");
+                            continue;
+                        }
+
+                        // Keep the corrected RhinoCommon sign convention: inward/outward must match the button label.
+                        bool counterClockwise = orientation == CurveOrientation.CounterClockwise;
+                        double signedDistance = inward
+                            ? (counterClockwise ? -distances[step] : distances[step])
+                            : (counterClockwise ? distances[step] : -distances[step]);
+
+                        Curve[] rawOffsets;
+                        try
+                        {
+                            rawOffsets = inputCurve.Offset(
+                                plane,
+                                signedDistance,
+                                tolerance,
+                                CurveOffsetCornerStyle.Sharp);
+                        }
+                        catch (Exception ex)
+                        {
+                            warnings.Add(label + ", шаг " + (step + 1) + ": ошибка построения оффсета — " + ex.Message);
+                            continue;
+                        }
+
+                        if (rawOffsets == null || rawOffsets.Length == 0)
+                        {
+                            warnings.Add(label + ", шаг " + (step + 1) + ": оффсет на этом расстоянии построить невозможно.");
+                            continue;
+                        }
+
+                        Curve[] joinedOffsets = Curve.JoinCurves(rawOffsets, tolerance);
+                        Curve[] candidates = joinedOffsets != null && joinedOffsets.Length > 0
+                            ? joinedOffsets
+                            : rawOffsets;
+
+                        if (candidates.Any(c => c == null || !c.IsValid || !c.IsClosed))
+                        {
+                            warnings.Add(label + ", шаг " + (step + 1) + ": результат получился разомкнутым или некорректным; ветка пропущена.");
+                            continue;
+                        }
+
+                        // Create the destination layer only when there is geometry to put on it.
+                        if (layerIndices[step] < 0)
+                        {
+                            string layerPath = parentLayerName.Length == 0
+                                ? layerNames[step]
+                                : parentLayerName + "::" + layerNames[step];
+
+                            int targetLayerIndex = doc.Layers.AddPath(layerPath);
+                            if (targetLayerIndex < 0)
+                            {
+                                warnings.Add(label + ", шаг " + (step + 1) + ": не удалось создать слой " + layerPath + ".");
+                                continue;
+                            }
+
+                            layerIndices[step] = targetLayerIndex;
+                        }
+
+                        var idsForBranch = new List<Guid>();
+                        bool addFailed = false;
+                        string addError = string.Empty;
+
+                        foreach (Curve offsetCurve in candidates)
+                        {
+                            try
+                            {
+                                ObjectAttributes attributes = sourceObject.Attributes.Duplicate();
+                                attributes.LayerIndex = layerIndices[step];
+
+                                Guid newId = doc.Objects.AddCurve(offsetCurve, attributes);
+                                if (newId == Guid.Empty)
+                                {
+                                    addFailed = true;
+                                    addError = "Rhino не смог добавить кривую в документ.";
+                                    break;
+                                }
+
+                                idsForBranch.Add(newId);
+                            }
+                            catch (Exception ex)
+                            {
+                                addFailed = true;
+                                addError = ex.Message;
+                                break;
+                            }
+                        }
+
+                        if (addFailed)
+                        {
+                            foreach (Guid id in idsForBranch)
+                                doc.Objects.Delete(id, true);
+
+                            warnings.Add(label + ", шаг " + (step + 1) + ": " + addError);
+                            continue;
+                        }
+
+                        createdIds.AddRange(idsForBranch);
+                        createdCount += idsForBranch.Count;
+                        nextCurves.AddRange(candidates);
                     }
 
-                    idsForSource.Add(newId);
+                    currentCurves = nextCurves;
+                    if (currentCurves.Count == 0)
+                        break;
                 }
-
-                if (addFailed)
-                {
-                    foreach (Guid id in idsForSource)
-                        doc.Objects.Delete(id, true);
-
-                    warnings.Add(label + ": Rhino не смог добавить результат в документ.");
-                    continue;
-                }
-
-                createdIds.AddRange(idsForSource);
-                createdCount += idsForSource.Count;
             }
 
             if (createdIds.Count > 0)
@@ -210,9 +330,10 @@ namespace ScriptShelfRhino8.Commands
 
             string direction = inward ? "внутрь" : "наружу";
             string summary = string.Format(
-                "Оффсет {0} завершён. Выбрано объектов: {1}. Создано кривых: {2}. Пропущено: {3}.",
+                "Последовательный оффсет {0} завершён. Выбрано объектов: {1}. Шагов задано: {2}. Создано кривых: {3}. Предупреждений: {4}.",
                 direction,
                 sourceCount,
+                distances.Length,
                 createdCount,
                 warnings.Count);
 
@@ -223,7 +344,9 @@ namespace ScriptShelfRhino8.Commands
                 const int maxDetails = 15;
                 string details = string.Join(System.Environment.NewLine, warnings.Take(maxDetails));
                 if (warnings.Count > maxDetails)
-                    details += System.Environment.NewLine + string.Format("…и ещё {0} предупреждений. Подробности выведены в командную строку Rhino.", warnings.Count - maxDetails);
+                    details += System.Environment.NewLine + string.Format(
+                        "…и ещё {0} предупреждений. Подробности выведены в командную строку Rhino.",
+                        warnings.Count - maxDetails);
 
                 foreach (string warning in warnings)
                     RhinoApp.WriteLine("Script Shelf: " + warning);
@@ -232,6 +355,11 @@ namespace ScriptShelfRhino8.Commands
                     summary + System.Environment.NewLine + System.Environment.NewLine + details,
                     "Script Shelf — предупреждения оффсета",
                     MessageBoxType.Warning);
+            }
+            else
+            {
+                RhinoApp.WriteLine("Слои результатов: " + string.Join("; ", layerNames.Select(name =>
+                    parentLayerName.Length == 0 ? name : parentLayerName + "::" + name)));
             }
 
             return createdCount > 0 ? Result.Success : Result.Nothing;
