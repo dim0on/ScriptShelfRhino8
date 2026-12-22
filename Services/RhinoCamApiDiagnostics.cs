@@ -148,28 +148,45 @@ namespace ScriptShelfRhino8.Services
             report.AppendLine("API CAPABILITY FLAGS");
             report.AppendLine("====================");
             report.AppendLine("MecSoftCAM.API type: " + HasType(types, "MecSoftCAM.API"));
+            report.AppendLine("MecSoftCAM.Version type: " + HasType(types, "MecSoftCAM.Version"));
             report.AppendLine("MOpManager type: " + HasType(types, "MecSoftCAM.Managers.MOpManager"));
-            report.AppendLine("MOpSetMOp type: " + HasType(types, "MecSoftCAM.Objects.MOpSetMOp"));
-            report.AppendLine("MOpSetup type: " + HasType(types, "MecSoftCAM.Objects.MOpSetup"));
+            report.AppendLine("MOpSetMOp type: " + HasTypeByName(types, "MOpSetMOp"));
+            report.AppendLine("MOpSetup type: " + HasTypeByName(types, "MOpSetup"));
 
             List<MethodInfo> allMethods = new List<MethodInfo>();
             foreach (Type type in types)
                 allMethods.AddRange(GetMethods(type));
 
-            report.AppendLine("Initialize(): " + HasMethod(allMethods, "Initialize"));
-            report.AppendLine("Uninitialize(): " + HasMethod(allMethods, "Uninitialize"));
-            report.AppendLine("PopulateMOpWithSelectedGeometry(): " +
-                              HasMethod(allMethods, "PopulateMOpWithSelectedGeometry"));
-            report.AppendLine("RegenerateMOp(): " + HasMethod(allMethods, "RegenerateMOp"));
-            report.AppendLine("LoadKnowledgeBase(): " + HasMethod(allMethods, "LoadKnowledgeBase"));
+            report.AppendLine("MecSoftCAM.API.Initialize(): " +
+                              HasMethodOnType(types, "MecSoftCAM.API", "Initialize"));
+            report.AppendLine("MecSoftCAM.API.Uninitialize(): " +
+                              HasMethodOnType(types, "MecSoftCAM.API", "Uninitialize"));
+            report.AppendLine("MecSoftCAM.API.SetActiveModule(): " +
+                              HasMethodOnType(types, "MecSoftCAM.API", "SetActiveModule"));
+            report.AppendLine("MecSoftCAM.Version.GetVersion(): " +
+                              HasMethodOnType(types, "MecSoftCAM.Version", "GetVersion"));
+            report.AppendLine("MOpManager.SetActiveSetup(): " +
+                              HasMethodOnType(types, "MecSoftCAM.Managers.MOpManager", "SetActiveSetup"));
+            report.AppendLine("MOpManager.GetMOpCount(): " +
+                              HasMethodOnType(types, "MecSoftCAM.Managers.MOpManager", "GetMOpCount"));
+            report.AppendLine("MOpManager.RegenerateMOp(): " +
+                              HasMethodOnType(types, "MecSoftCAM.Managers.MOpManager", "RegenerateMOp"));
+            report.AppendLine("MOpManager.LoadKnowledgeBase(): " +
+                              HasMethodOnType(types, "MecSoftCAM.Managers.MOpManager", "LoadKnowledgeBase"));
+            report.AppendLine("SelectionManager.PopulateMOpWithSelectedGeometry(): " +
+                              HasMethodOnType(types, "MecSoftCAM.Managers.SelectionManager", "PopulateMOpWithSelectedGeometry"));
             report.AppendLine("Create*MOp factory methods: " +
                               allMethods.Count(m => m.Name.StartsWith("Create", StringComparison.OrdinalIgnoreCase) &&
-                                                    m.Name.IndexOf("MOp", StringComparison.OrdinalIgnoreCase) >= 0));
+                                                    (m.Name.IndexOf("MOp", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                     (m.ReturnType != null &&
+                                                      m.ReturnType.Name.IndexOf("MOp", StringComparison.OrdinalIgnoreCase) >= 0))));
             report.AppendLine("MOpMoveIntoMOpSet* methods: " +
                               allMethods.Count(m => m.Name.IndexOf("MOpMoveIntoMOpSet", StringComparison.OrdinalIgnoreCase) >= 0));
-            report.AppendLine("Create*MOpSet* methods: " +
+            report.AppendLine("Create*MOpSet* candidates: " +
                               allMethods.Count(m => m.Name.StartsWith("Create", StringComparison.OrdinalIgnoreCase) &&
-                                                    m.Name.IndexOf("MOpSet", StringComparison.OrdinalIgnoreCase) >= 0));
+                                                    (m.Name.IndexOf("MOpSet", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                     (m.ReturnType != null &&
+                                                      m.ReturnType.Name.IndexOf("MOpSet", StringComparison.OrdinalIgnoreCase) >= 0))));
             report.AppendLine();
 
             report.AppendLine("RELEVANT TYPES AND MEMBERS");
@@ -362,9 +379,18 @@ namespace ScriptShelfRhino8.Services
             return types.Any(t => string.Equals(t.FullName, fullName, StringComparison.OrdinalIgnoreCase));
         }
 
-        private static bool HasMethod(IEnumerable<MethodInfo> methods, string name)
+        private static bool HasMethodOnType(IEnumerable<Type> types, string typeFullName, string methodName)
         {
-            return methods.Any(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+            Type type = types.FirstOrDefault(t =>
+                string.Equals(t.FullName, typeFullName, StringComparison.OrdinalIgnoreCase));
+
+            return type != null && GetMethods(type).Any(m =>
+                string.Equals(m.Name, methodName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool HasTypeByName(IEnumerable<Type> types, string typeName)
+        {
+            return types.Any(t => string.Equals(t.Name, typeName, StringComparison.OrdinalIgnoreCase));
         }
 
         private static string FormatMethod(MethodInfo method)
@@ -405,7 +431,21 @@ namespace ScriptShelfRhino8.Services
             else if (parameter.IsIn)
                 parameterType = "in " + parameterType;
 
-            string optional = parameter.IsOptional ? " = <optional>" : string.Empty;
+            string optional = string.Empty;
+            try
+            {
+                if (parameter.HasDefaultValue)
+                {
+                    object defaultValue = parameter.DefaultValue;
+                    optional = " = " + (defaultValue == null ? "null" : defaultValue.ToString());
+                }
+            }
+            catch
+            {
+                if (parameter.IsOptional)
+                    optional = " = <optional>";
+            }
+
             return parameterType + " " + parameter.Name + optional;
         }
 
