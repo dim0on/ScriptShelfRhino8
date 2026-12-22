@@ -11,7 +11,7 @@ The archive contains:
 - a .NET Rhino plug-in example
 - `rhinocam_api_report.md`, which summarizes documentation and runtime-reflection findings for RhinoCAM 2025/2026
 
-The archive does **not** contain the actual `MecSoftCAMNet.dll` binary. The .NET example is an older Rhino 6 / .NET Framework 4.5 project and must not be copied as the target framework for the Rhino 9 plug-in.
+The supplied archive did **not** contain `MecSoftCAMNet.dll`; the user later confirmed that the installed RhinoCAM 2026 folder contains `MecSoftCAMNet.dll` (146,136 bytes) alongside the RhinoCAM `.rhp`. The .NET example is an older Rhino 6 / .NET Framework 4.5 project and must not be copied as the target framework for the Rhino 9 plug-in.
 
 ## Product split
 
@@ -56,27 +56,23 @@ The report also flags an open question: verify whether `GetMOpCount(setup)` enum
 
 ## Integration architecture
 
-Do not statically reference or load the protected `MecSoftCAMNet.dll` from disk based only on the supplied examples.
+Do not add a compile-time reference to `MecSoftCAMNet.dll`: the CI build does not have the user local RhinoCAM installation, and Rhino 8 builds must remain independent of RhinoCAM 2026.
 
-The supplied report says the on-disk assembly is protected/metadata-obfuscated, while the actual assembly loaded by RhinoCAM inside Rhino can be found through:
-
-```csharp
-AppDomain.CurrentDomain.GetAssemblies()
-```
-
-and filtered by assembly name `MecSoftCAMNet`. The report recommends reflecting over that already-loaded assembly to inspect live type and method names. This finding comes from the supplied report; it has not yet been independently verified against a DLL in this archive because the DLL itself is not included.
+The current Rhino 9 implementation discovers the path of the loaded RhinoCAM `.rhp` from the process module list, locates adjacent `MecSoftCAMNet.dll`, validates its managed assembly identity with `AssemblyName.GetAssemblyName`, and loads it through `AssemblyLoadContext.Default.LoadFromAssemblyPath`. It registers a constrained `AssemblyLoadContext.Default.Resolving` callback that probes the same RhinoCAM directory for non-framework managed dependencies. It deliberately avoids `Assembly.LoadFile`, which would isolate the DLL in a separate load context and complicate type identity.
 
 For C# integration:
 
-- Add a Rhino 9-only `RhinoCamApiAdapter` behind the `net10.0` build.
-- Discover the already-loaded MecSoft assembly; do not call `Assembly.LoadFile` on the protected file.
+- Keep the loader Rhino 9-only behind the `net10.0` build.
+- Load from the exact directory of the RhinoCAM `.rhp` already present in the current Rhino process; do not use a hard-coded install path.
+- Reuse an assembly already loaded by RhinoCAM rather than loading a duplicate.
+- Validate `MecSoftCAM.API`, `Initialize/Uninitialize/SetActiveModule`, `MOpManager` and expected factory methods before enabling CAM actions.
 - Validate API version and required type/method presence before enabling CAM actions.
 - Serialize API calls on Rhino's UI/document thread; do not call the API concurrently.
 - Pair every successful Initialize with Uninitialize in a `finally` block.
 - Preserve and restore Rhino's current selection around `PopulateMOpWithSelectedGeometry`, because the documented/example workflow consumes the current Rhino selection.
 - Keep layer-to-object mapping rules in ScriptShelf JSON; do not assume `.vkb` stores nested Rhino layer paths.
 
-## Read-only runtime diagnostic module
+## RhinoCAM managed assembly loader and API diagnostics
 
 The plug-in now includes a Rhino 9-only command: `ScriptShelfRhinoCamDiagnose`.
 
@@ -86,18 +82,21 @@ Implementation:
 - Button in the RhinoCAM tab of the `net10.0` build.
 
 The diagnostic:
-- lists already-loaded .NET assemblies whose names or paths contain CAM/MecSoft/RhinoCAM;
+- discovers the loaded RhinoCAM `.rhp` path and attempts to load adjacent `MecSoftCAMNet.dll` into the default Rhino load context;
+- probes dependencies in the RhinoCAM installation directory without overriding .NET, RhinoCommon or Eto framework assemblies;
+- reports API surface checks for `MecSoftCAM.API`, `Initialize/Uninitialize/SetActiveModule`, `MOpManager`, and `Create3AxParallelFinishingMOp`;
+- lists .NET assemblies whose names or paths contain CAM/MecSoft/RhinoCAM;
 - scans already-loaded assembly metadata for types in the `MecSoftCAM` namespace, even when the assembly filename is different;
 - lists CAM/MecSoft/RhinoCAM native modules loaded into the current Rhino process and records the .NET AssemblyLoadContext;
 - distinguishes exact `MecSoftCAMNet` presence from alternate CAM module evidence;
-- does not load the protected DLL from disk;
+- loads the managed `MecSoftCAMNet.dll` when found; this is a runtime assembly-load action, not a CAM operation;
 - does not call `MecSoftCAM.API.Initialize()` or `Uninitialize()`;
 - does not invoke manager getters, constructors, CAM API methods, regeneration, or postprocessing;
 - reflects types, constructors, properties, fields, method overloads, parameter names/types, access modifiers and static/instance status;
 - reports missing or partially loadable type metadata and includes a dedicated MOp Set method search;
 - writes a UTF-8 report to `%LOCALAPPDATA%\ScriptShelfRhino8\Diagnostics`.
 
-Run it only after starting RhinoCAM 2026 in Rhino 9 and opening a Machining Job. If no CAM runtime evidence is found, the report says that this does not prove the RhinoCAM UI is absent and explains how to retry. If a native RhinoCAM plug-in module or an alternate CAM assembly is found, it will be listed separately. The command is read-only and safe to run against an existing CAM job.
+Run it after starting RhinoCAM 2026 in Rhino 9. The command loads the managed API assembly if needed and reflects its metadata, but deliberately does not call `Initialize/Uninitialize`, invoke CAM manager methods, create operations, regenerate toolpaths, change selections, or postprocess. If loading fails, use `LOAD ERROR` and `Dependency resolver notes` in the report to identify an incompatible image or missing dependency. Assembly loading itself changes the current Rhino process load state, but it does not mutate the active CAM job.
 
 ## Validation status
 
