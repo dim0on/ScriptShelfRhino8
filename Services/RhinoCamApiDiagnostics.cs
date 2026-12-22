@@ -68,7 +68,7 @@ namespace ScriptShelfRhino8.Services
             report.AppendLine();
             report.AppendLine("NATIVE PROCESS MODULES");
             report.AppendLine("======================");
-            AppendNativeCamModules(report);
+            bool nativeCamModulesFound = AppendNativeCamModules(report);
 
             // The API namespace may be contained in an assembly whose filename does not
             // contain "CAM". Scan already-loaded assemblies for MecSoftCAM types too.
@@ -91,12 +91,12 @@ namespace ScriptShelfRhino8.Services
                 SafeAssemblyName(a),
                 TargetAssemblyName,
                 StringComparison.OrdinalIgnoreCase));
-            result.CamEvidenceFound = camAssemblies.Length > 0;
+            result.CamEvidenceFound = camAssemblies.Length > 0 || nativeCamModulesFound;
 
             if (!result.CamEvidenceFound)
             {
                 report.AppendLine("RESULT: No loaded .NET assembly named MecSoftCAMNet, no other CAM-named .NET assembly,");
-                report.AppendLine("no loaded .NET type in the MecSoftCAM namespace, and no CAM-named native module were found.");
+                report.AppendLine("and no loaded .NET type in the MecSoftCAM namespace were found.");
                 report.AppendLine();
                 report.AppendLine("This does not prove that the RhinoCAM UI is not visible. It means this Rhino process");
                 report.AppendLine("did not expose a matching CAM assembly/module to the diagnostic at the time of the scan.");
@@ -111,6 +111,7 @@ namespace ScriptShelfRhino8.Services
             {
                 report.AppendLine("RESULT: CAM runtime evidence found.");
                 report.AppendLine("Candidate .NET assemblies: " + camAssemblies.Length);
+                report.AppendLine("CAM-named native modules found: " + nativeCamModulesFound);
                 report.AppendLine("Exact MecSoftCAMNet assembly loaded: " + result.AssemblyFound);
                 report.AppendLine();
 
@@ -133,7 +134,7 @@ namespace ScriptShelfRhino8.Services
             result.Summary = result.AssemblyFound
                 ? "MecSoftCAMNet найдена. Runtime-отчёт записан."
                 : result.CamEvidenceFound
-                    ? "Найдены другие CAM-сборки/модули; точное имя MecSoftCAMNet отсутствует. Runtime-отчёт записан."
+                    ? "Найдены CAM-модули/сборки, но точное имя MecSoftCAMNet отсутствует. Runtime-отчёт записан."
                     : "В текущем процессе CAM-сборки/модули не обнаружены. Runtime-отчёт записан.";
             return result;
         }
@@ -166,7 +167,7 @@ namespace ScriptShelfRhino8.Services
             report.AppendLine();
         }
 
-        private static void AppendNativeCamModules(StringBuilder report)
+        private static bool AppendNativeCamModules(StringBuilder report)
         {
             try
             {
@@ -175,23 +176,31 @@ namespace ScriptShelfRhino8.Services
                     var modules = process.Modules
                         .Cast<ProcessModule>()
                         .Where(module =>
-                            module.ModuleName.IndexOf("CAM", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            module.ModuleName.IndexOf("MecSoft", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            module.FileName.IndexOf("CAM", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            module.FileName.IndexOf("MecSoft", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            string moduleName = module.ModuleName ?? string.Empty;
+                            string fileName = module.FileName ?? string.Empty;
+                            return moduleName.IndexOf("CAM", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                   moduleName.IndexOf("MecSoft", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                   fileName.IndexOf("CAM", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                   fileName.IndexOf("MecSoft", StringComparison.OrdinalIgnoreCase) >= 0;
+                        })
                         .OrderBy(module => module.ModuleName, StringComparer.OrdinalIgnoreCase)
                         .ToList();
 
                     if (modules.Count == 0)
                         report.AppendLine("<No CAM/MecSoft-named native process module found>");
                     foreach (ProcessModule module in modules)
-                        report.AppendLine(module.ModuleName + " | " + module.FileName);
+                        report.AppendLine((module.ModuleName ?? "<no name>") + " | " +
+                                          (module.FileName ?? "<no path>"));
+
+                    return modules.Count > 0;
                 }
             }
             catch (Exception ex)
             {
                 report.AppendLine("<Native module enumeration failed: " +
                                   ex.GetType().Name + ": " + ex.Message + ">");
+                return false;
             }
         }
 
