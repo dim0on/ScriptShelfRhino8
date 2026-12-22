@@ -261,13 +261,24 @@ namespace ScriptShelfRhino8.UI
                 };
                 colorButton.Click += (s, e) =>
                 {
-                    Rhino.Display.Color4f selectedColor = new Rhino.Display.Color4f(step.LayerColor);
-                    if (Rhino.UI.Dialogs.ShowColorDialog(this, ref selectedColor, false))
+                    System.Drawing.Color selectedColor = step.LayerColor;
+                    try
                     {
-                        step.LayerColor = selectedColor.AsSystemColor();
-                        colorButton.BackgroundColor = ToEtoColor(step.LayerColor);
-                        colorButton.ToolTip = "Цвет слоя: " + GetLayerColorText(step.LayerColor);
-                        SaveOffsetSettings();
+                        if (TryChooseRhinoLayerColor(ref selectedColor))
+                        {
+                            step.LayerColor = selectedColor;
+                            colorButton.BackgroundColor = ToEtoColor(step.LayerColor);
+                            colorButton.ToolTip = "Цвет слоя: " + GetLayerColorText(step.LayerColor);
+                            SaveOffsetSettings();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        RhinoApp.WriteLine("Script Shelf: не удалось открыть выбор цвета слоя: {0}", ex.Message);
+                        MessageBox.Show(
+                            "Не удалось открыть штатный выбор цвета Rhino.\n" + ex.Message,
+                            "Script Shelf — цвет слоя",
+                            MessageBoxType.Warning);
                     }
                 };
 
@@ -324,6 +335,47 @@ namespace ScriptShelfRhino8.UI
                 };
                 _offsetRowsLayout.Items.Add(new StackLayoutItem(row, false));
             }
+        }
+
+        private bool TryChooseRhinoLayerColor(ref System.Drawing.Color selectedColor)
+        {
+            // Call Rhino's native Color4f picker without binding the Dialogs class at
+            // compile time: its obsolete overload set references WinForms IWin32Window.
+            Type dialogsType = typeof(RhinoApp).Assembly.GetType("Rhino.UI.Dialogs", false);
+            if (dialogsType == null)
+                throw new InvalidOperationException("Не найден класс Rhino.UI.Dialogs в RhinoCommon.");
+
+            Type colorType = typeof(Rhino.Display.Color4f);
+            Type[] signature =
+            {
+                typeof(object),
+                colorType.MakeByRefType(),
+                typeof(bool)
+            };
+
+            System.Reflection.MethodInfo picker = dialogsType.GetMethod(
+                "ShowColorDialog",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static,
+                null,
+                signature,
+                null);
+
+            if (picker == null)
+                throw new MissingMethodException(
+                    "В RhinoCommon не найдена перегрузка ShowColorDialog(object, ref Color4f, bool).");
+
+            object[] arguments =
+            {
+                this,
+                new Rhino.Display.Color4f(selectedColor),
+                false
+            };
+
+            bool accepted = (bool)picker.Invoke(null, arguments);
+            if (accepted)
+                selectedColor = ((Rhino.Display.Color4f)arguments[1]).AsSystemColor();
+
+            return accepted;
         }
 
         private static Eto.Drawing.Color ToEtoColor(System.Drawing.Color color)
