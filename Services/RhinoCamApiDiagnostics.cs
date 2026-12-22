@@ -102,6 +102,9 @@ namespace ScriptShelfRhino8.Services
             // The API namespace may be contained in an assembly whose filename does not
             // contain "CAM". Scan already-loaded assemblies for MecSoftCAM types too.
             var assembliesToInspect = new HashSet<Assembly>(assembliesWithCamNames);
+            if (loadResult.Assembly != null)
+                assembliesToInspect.Add(loadResult.Assembly);
+
             foreach (Assembly assembly in loadedAssemblies)
             {
                 List<Type> scanTypes;
@@ -116,10 +119,7 @@ namespace ScriptShelfRhino8.Services
                 .OrderBy(a => SafeAssemblyName(a), StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
-            result.AssemblyFound = camAssemblies.Any(a => string.Equals(
-                SafeAssemblyName(a),
-                TargetAssemblyName,
-                StringComparison.OrdinalIgnoreCase));
+            result.AssemblyFound = loadResult.Loaded && loadResult.Assembly != null;
             result.CamEvidenceFound = camAssemblies.Length > 0 || nativeCamModulesFound;
 
             if (!result.CamEvidenceFound)
@@ -141,7 +141,7 @@ namespace ScriptShelfRhino8.Services
                 report.AppendLine("RESULT: CAM runtime evidence found.");
                 report.AppendLine("Candidate .NET assemblies: " + camAssemblies.Length);
                 report.AppendLine("CAM-named native modules found: " + nativeCamModulesFound);
-                report.AppendLine("Exact MecSoftCAMNet assembly loaded: " + result.AssemblyFound);
+                report.AppendLine("MecSoftCAMNet API assembly loaded: " + result.AssemblyFound);
                 report.AppendLine();
 
                 foreach (Assembly assembly in camAssemblies)
