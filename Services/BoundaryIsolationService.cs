@@ -15,6 +15,7 @@ namespace ScriptShelfRhino8.Services
         public int IsolatedObjectCount { get; set; }
         public int HiddenObjectCount { get; set; }
         public int LockedObjectsLeftVisibleCount { get; set; }
+        public int GeometryCheckWarningCount { get; set; }
         public int FailedHideCount { get; set; }
     }
 
@@ -69,7 +70,12 @@ namespace ScriptShelfRhino8.Services
                 IncludeGrips = false
             };
 
-            foreach (RhinoObject rhinoObject in doc.Objects.GetObjectList(settings))
+            // Classify every object before changing document visibility. This prevents
+            // a geometry exception late in the scan from leaving a half-isolated model.
+            var objectsToHide = new List<RhinoObject>();
+            List<RhinoObject> candidates = doc.Objects.GetObjectList(settings).ToList();
+
+            foreach (RhinoObject rhinoObject in candidates)
             {
                 if (rhinoObject == null ||
                     rhinoObject.IsDeleted ||
@@ -83,39 +89,52 @@ namespace ScriptShelfRhino8.Services
                 if (!IsEffectivelyVisible(doc, rhinoObject.Attributes.LayerIndex, layersByPath))
                     continue;
 
-                bool belongsToRegion = GeometryTouchesOrInside(
-                    rhinoObject.Geometry,
-                    boundary,
-                    boundaryPlane,
-                    tolerance);
+                bool belongsToRegion;
+                try
+                {
+                    belongsToRegion = GeometryTouchesOrInside(
+                        rhinoObject.Geometry,
+                        boundary,
+                        boundaryPlane,
+                        tolerance);
+                }
+                catch
+                {
+                    // Unknown geometry must be retained rather than hidden by mistake.
+                    belongsToRegion = true;
+                    result.GeometryCheckWarningCount++;
+                }
 
                 if (rhinoObject.IsLocked)
                 {
+                    result.LockedObjectsLeftVisibleCount++;
                     if (belongsToRegion)
-                    {
                         result.IsolatedObjectCount++;
-                        result.LockedObjectsLeftVisibleCount++;
-                    }
-                    else
-                    {
-                        // Rhino's ObjectTable.Hide only hides normal objects.
-                        // Leave locked objects untouched rather than changing their lock state.
-                        result.LockedObjectsLeftVisibleCount++;
-                    }
 
+                    // Rhino's ObjectTable.Hide only hides normal objects. Do not change
+                    // lock state automatically because it would not be restored by Show.
                     continue;
                 }
 
                 if (belongsToRegion)
-                {
                     result.IsolatedObjectCount++;
-                    continue;
-                }
-
-                if (doc.Objects.Hide(rhinoObject, true))
-                    result.HiddenObjectCount++;
                 else
+                    objectsToHide.Add(rhinoObject);
+            }
+
+            foreach (RhinoObject rhinoObject in objectsToHide)
+            {
+                try
+                {
+                    if (doc.Objects.Hide(rhinoObject, true))
+                        result.HiddenObjectCount++;
+                    else
+                        result.FailedHideCount++;
+                }
+                catch
+                {
                     result.FailedHideCount++;
+                }
             }
 
             // The selected contour is always part of the isolated set.
