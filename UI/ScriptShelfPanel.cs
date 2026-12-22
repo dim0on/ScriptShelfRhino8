@@ -33,6 +33,7 @@ namespace ScriptShelfRhino8.UI
             new List<RhinoCamLayerListItem>();
         private readonly HashSet<int> _rhinoCamSelectedLayerIndices =
             new HashSet<int>();
+        private Size _rhinoCamLayerDialogClientSize = new Size(900, 620);
 
         private FileSystemWatcher _watcher;
         private System.Threading.Timer _refreshTimer;
@@ -385,7 +386,7 @@ namespace ScriptShelfRhino8.UI
             {
                 Title = "Выбор слоёв Rhino для RhinoCAM",
                 Resizable = true,
-                ClientSize = new Size(900, 620)
+                ClientSize = _rhinoCamLayerDialogClientSize
             };
 
             applyButton.Click += (s, e) =>
@@ -439,6 +440,7 @@ namespace ScriptShelfRhino8.UI
             dialog.DefaultButton = applyButton;
             dialog.AbortButton = cancelButton;
             dialog.ShowModal(RhinoEtoApp.MainWindow);
+            _rhinoCamLayerDialogClientSize = dialog.ClientSize;
 
             if (accepted)
             {
