@@ -86,10 +86,10 @@ namespace ScriptShelfRhino8.Services
                     AssemblyName fileIdentity = AssemblyName.GetAssemblyName(assemblyPath);
                     if (!string.Equals(fileIdentity.Name, AssemblySimpleName, StringComparison.OrdinalIgnoreCase))
                     {
-                        result.Error = "Имя сборки внутри DLL не совпадает с ожидаемым. Найдено: " +
-                                       (fileIdentity.FullName ?? fileIdentity.Name);
-                        CopyResolverMessages(result);
-                        return result;
+                        AddResolverMessage(
+                            "The file is named " + AssemblyFileName +
+                            " but its managed identity is " + (fileIdentity.FullName ?? fileIdentity.Name) +
+                            ". Loading continues because file name and assembly identity are not required to match.");
                     }
 
                     RegisterDependencyResolver(pluginDirectory);
@@ -132,9 +132,17 @@ namespace ScriptShelfRhino8.Services
             {
                 try
                 {
-                    return string.Equals(
-                        assembly.GetName().Name,
+                    string simpleName = assembly.GetName().Name;
+                    if (string.Equals(
+                        simpleName,
                         AssemblySimpleName,
+                        StringComparison.OrdinalIgnoreCase))
+                        return true;
+
+                    string location = SafeLocation(assembly);
+                    return string.Equals(
+                        Path.GetFileName(location),
+                        AssemblyFileName,
                         StringComparison.OrdinalIgnoreCase);
                 }
                 catch
