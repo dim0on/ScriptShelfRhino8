@@ -261,12 +261,12 @@ namespace ScriptShelfRhino8.UI
                 };
                 colorButton.Click += (s, e) =>
                 {
-                    System.Drawing.Color selectedColor = step.LayerColor;
-                    if (Rhino.UI.Dialogs.ShowColorDialog(ref selectedColor, false, "Цвет слоя"))
+                    Rhino.Display.Color4f selectedColor = new Rhino.Display.Color4f(step.LayerColor);
+                    if (Rhino.UI.Dialogs.ShowColorDialog(this, ref selectedColor, false))
                     {
-                        step.LayerColor = selectedColor;
-                        colorButton.BackgroundColor = ToEtoColor(selectedColor);
-                        colorButton.ToolTip = "Цвет слоя: " + GetLayerColorText(selectedColor);
+                        step.LayerColor = selectedColor.AsSystemColor();
+                        colorButton.BackgroundColor = ToEtoColor(step.LayerColor);
+                        colorButton.ToolTip = "Цвет слоя: " + GetLayerColorText(step.LayerColor);
                         SaveOffsetSettings();
                     }
                 };
