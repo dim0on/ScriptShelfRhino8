@@ -24,12 +24,13 @@ namespace ScriptShelfRhino8.UI
         private readonly StackLayout _offsetRowsLayout;
         private readonly List<OffsetStepInput> _offsetStepInputs = new List<OffsetStepInput>();
 
-        private readonly DropDown _rhinoCamLayerDropDown;
+        private readonly GridView _rhinoCamLayerGrid;
+        private readonly Label _rhinoCamLayerSelectionLabel;
         private readonly CheckBox _rhinoCamIncludeChildrenCheckBox;
         private readonly Label _rhinoCamStatusLabel;
         private readonly TextArea _rhinoCamReportArea;
-        private readonly List<int> _rhinoCamLayerIndices = new List<int>();
-        private readonly List<string> _rhinoCamLayerPaths = new List<string>();
+        private readonly List<RhinoCamLayerListItem> _rhinoCamLayerRows =
+            new List<RhinoCamLayerListItem>();
 
         private FileSystemWatcher _watcher;
         private System.Threading.Timer _refreshTimer;
@@ -53,10 +54,24 @@ namespace ScriptShelfRhino8.UI
                 HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
 
-            _rhinoCamLayerDropDown = new DropDown();
+            _rhinoCamLayerGrid = new GridView
+            {
+                AllowMultipleSelection = true,
+                AllowEmptySelection = true,
+                ShowHeader = false,
+                Height = 190
+            };
+            _rhinoCamLayerGrid.Columns.Add(new GridColumn
+            {
+                DataCell = new TextBoxCell("DisplayName"),
+                HeaderText = "Слои"
+            });
+            _rhinoCamLayerSelectionLabel = new Label { Text = "Выбрано слоёв: 0" };
+            _rhinoCamLayerGrid.SelectionChanged += (s, e) => UpdateRhinoCamLayerSelectionLabel();
+
             _rhinoCamIncludeChildrenCheckBox = new CheckBox
             {
-                Text = "Включать все дочерние слои",
+                Text = "Для каждого слоя включать все дочерние слои",
                 Checked = true
             };
             _rhinoCamStatusLabel = new Label
@@ -203,8 +218,12 @@ namespace ScriptShelfRhino8.UI
             {
                 Text = "Поиск объектов Rhino по полному пути слоя"
             });
-            layout.AddRow(new Label { Text = "Слой" });
-            layout.AddRow(_rhinoCamLayerDropDown);
+            layout.AddRow(new Label
+            {
+                Text = "Слои (Ctrl+клик — добавить или убрать; Shift+клик — выбрать диапазон)"
+            });
+            layout.AddRow(_rhinoCamLayerGrid);
+            layout.AddRow(_rhinoCamLayerSelectionLabel);
             layout.AddRow(_rhinoCamIncludeChildrenCheckBox);
             layout.AddRow(buttons);
             layout.AddRow(_rhinoCamStatusLabel);
@@ -222,9 +241,9 @@ namespace ScriptShelfRhino8.UI
 
         private void RefreshRhinoCamLayerList()
         {
-            _rhinoCamLayerDropDown.DataStore = null;
-            _rhinoCamLayerIndices.Clear();
-            _rhinoCamLayerPaths.Clear();
+            _rhinoCamLayerGrid.DataStore = null;
+            _rhinoCamLayerRows.Clear();
+            UpdateRhinoCamLayerSelectionLabel();
 
             RhinoDoc doc = RhinoDoc.ActiveDoc;
             if (doc == null)
@@ -256,7 +275,6 @@ namespace ScriptShelfRhino8.UI
                 .GroupBy(layer => layer.FullPath, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
 
-            var displayItems = new List<string>();
             foreach (Rhino.DocObjects.Layer layer in layers)
             {
                 string displayName = layer.FullPath;
@@ -272,15 +290,16 @@ namespace ScriptShelfRhino8.UI
                 if (!IsLayerVisibleInUserInterface(layer))
                     displayName = "[Скрыт в списке слоёв Rhino] " + displayName;
 
-                displayItems.Add(displayName);
-                _rhinoCamLayerIndices.Add(layer.Index);
-                _rhinoCamLayerPaths.Add(layer.FullPath);
+                _rhinoCamLayerRows.Add(new RhinoCamLayerListItem
+                {
+                    LayerIndex = layer.Index,
+                    FullPath = layer.FullPath,
+                    DisplayName = displayName
+                });
             }
 
-            // Eto's documented DropDown data source is a string collection.
-            // Keep the source path/index separately; display labels may contain diagnostics.
-            _rhinoCamLayerDropDown.DataStore = displayItems.ToArray();
-            _rhinoCamLayerDropDown.SelectedIndex = displayItems.Count > 0 ? 0 : -1;
+            _rhinoCamLayerGrid.DataStore = _rhinoCamLayerRows.ToList();
+            UpdateRhinoCamLayerSelectionLabel();
 
             int referenceCount = layers.Count(layer => layer.IsReference || layer.IsReferenceParentLayer);
             int activeCount = doc.Layers.ActiveCount;
@@ -307,6 +326,16 @@ namespace ScriptShelfRhino8.UI
                 "Метки [Ссылка] и [Корень ссылки] относятся к reference/worksession слоям. " +
                 "Метка [Скрыт в списке слоёв Rhino] означает IsVisibleInUserInterface=false.\n\n" +
                 "Если количество найденных слоёв отличается от ActiveCount, сообщите оба числа.";
+        }
+
+        private void UpdateRhinoCamLayerSelectionLabel()
+        {
+            int selectedCount = _rhinoCamLayerGrid.SelectedItems
+                .OfType<RhinoCamLayerListItem>()
+                .Count();
+
+            _rhinoCamLayerSelectionLabel.Text = "Выбрано слоёв: " +
+                selectedCount.ToString(CultureInfo.InvariantCulture);
         }
 
         private static bool IsLayerVisibleInUserInterface(Rhino.DocObjects.Layer layer)
@@ -339,19 +368,24 @@ namespace ScriptShelfRhino8.UI
                 return;
             }
 
-            int selectedIndex = _rhinoCamLayerDropDown.SelectedIndex;
-            if (selectedIndex < 0 || selectedIndex >= _rhinoCamLayerIndices.Count)
+            List<RhinoCamLayerListItem> selectedLayers = _rhinoCamLayerGrid.SelectedItems
+                .OfType<RhinoCamLayerListItem>()
+                .ToList();
+
+            if (selectedLayers.Count == 0)
             {
-                _rhinoCamStatusLabel.Text = "Выберите слой из списка.";
+                _rhinoCamStatusLabel.Text = "Выберите один или несколько слоёв.";
                 return;
             }
 
-            int layerTableIndex = _rhinoCamLayerIndices[selectedIndex];
-            string layerFullPath = _rhinoCamLayerPaths[selectedIndex];
+            List<int> selectedLayerIndices = selectedLayers
+                .Select(layer => layer.LayerIndex)
+                .ToList();
+
             bool includeChildren = _rhinoCamIncludeChildrenCheckBox.Checked == true;
 
             RhinoCamLayerPreviewResult result =
-                RhinoCamLayerGeometryFinder.Preview(doc, layerTableIndex, includeChildren);
+                RhinoCamLayerGeometryFinder.Preview(doc, selectedLayerIndices, includeChildren);
 
             if (!result.Success)
             {
@@ -362,9 +396,13 @@ namespace ScriptShelfRhino8.UI
 
             var report = new StringBuilder();
             report.AppendLine("Предварительный просмотр геометрии");
-            report.AppendLine("Слой: " + layerFullPath);
-            report.AppendLine("Индекс слоя: " + layerTableIndex.ToString(CultureInfo.InvariantCulture));
-            report.AppendLine("Режим: " + (includeChildren ? "слой и дочерние слои" : "только указанный слой"));
+            report.AppendLine("Выбрано исходных слоёв: " + result.RequestedLayerFullPaths.Count);
+            report.AppendLine("Исходные слои:");
+            foreach (string path in result.RequestedLayerFullPaths)
+                report.AppendLine("  " + path);
+            report.AppendLine("Режим: " + (includeChildren
+                ? "каждый выбранный слой и его дочерние слои"
+                : "только выбранные слои"));
             report.AppendLine("Слотов таблицы: " + result.LayerTableSlotCount);
             report.AppendLine("Активных слоёв по таблице: " + result.LayerTableActiveCount);
             report.AppendLine("Слоёв найдено обходом: " + result.EnumeratedLayerCount);
@@ -393,7 +431,9 @@ namespace ScriptShelfRhino8.UI
             report.AppendLine("Проверка только читает документ Rhino. CAM-операции и текущее выделение не изменялись.");
 
             _rhinoCamStatusLabel.Text = string.Format(
-                "Проверка завершена. Найдено объектов: {0}.",
+                "Слоёв выбрано: {0}; слоёв в выборке: {1}; объектов найдено: {2}.",
+                result.RequestedLayerFullPaths.Count,
+                result.MatchingLayerCount,
                 result.ObjectCount);
             _rhinoCamReportArea.Text = report.ToString();
         }
@@ -1182,6 +1222,13 @@ namespace ScriptShelfRhino8.UI
             {
                 MessageBox.Show(ex.Message, "Script Shelf", MessageBoxType.Error);
             }
+        }
+
+        private sealed class RhinoCamLayerListItem
+        {
+            public int LayerIndex { get; set; }
+            public string FullPath { get; set; }
+            public string DisplayName { get; set; }
         }
 
         private sealed class OffsetStepInput
