@@ -97,7 +97,7 @@ The diagnostic:
 - reports missing or partially loadable type metadata and includes a dedicated MOp Set method search;
 - writes a UTF-8 report to `%LOCALAPPDATA%\ScriptShelfRhino8\Diagnostics`.
 
-Run it only after starting RhinoCAM 2026 in Rhino 9 and opening a Machining Job. If the CAM assembly is not loaded, the report records that state and explains how to retry. The command is read-only and safe to run against an existing CAM job.
+Run it only after starting RhinoCAM 2026 in Rhino 9 and opening a Machining Job. If no CAM runtime evidence is found, the report says that this does not prove the RhinoCAM UI is absent and explains how to retry. If a native RhinoCAM plug-in module or an alternate CAM assembly is found, it will be listed separately. The command is read-only and safe to run against an existing CAM job.
 
 ## Validation status
 
