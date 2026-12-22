@@ -48,17 +48,20 @@ namespace ScriptShelfRhino8.UI
             string parentLayer;
             string[] distances;
             string[] layerNames;
-            ScriptShelfSettings.LoadOffsetSettings(out parentLayer, out distances, out layerNames);
+            System.Drawing.Color[] layerColors;
+            ScriptShelfSettings.LoadOffsetSettings(out parentLayer, out distances, out layerNames, out layerColors);
 
             _parentLayerBox = new TextBox { Text = parentLayer ?? string.Empty };
             _parentLayerBox.TextChanged += (s, e) => SaveOffsetSettings();
 
             int rowCount = Math.Min(
-                distances != null ? distances.Length : 0,
-                layerNames != null ? layerNames.Length : 0);
+                Math.Min(
+                    distances != null ? distances.Length : 0,
+                    layerNames != null ? layerNames.Length : 0),
+                layerColors != null ? layerColors.Length : 0);
 
             for (int i = 0; i < rowCount; i++)
-                _offsetStepInputs.Add(CreateOffsetStep(distances[i], layerNames[i]));
+                _offsetStepInputs.Add(CreateOffsetStep(distances[i], layerNames[i], layerColors[i]));
 
             if (_offsetStepInputs.Count == 0)
                 _offsetStepInputs.Add(CreateOffsetStep("1.0", "Offset_1"));
@@ -215,10 +218,12 @@ namespace ScriptShelfRhino8.UI
                 {
                     new StackLayoutItem(new Label { Text = "Расстояние", Width = 100 }, false),
                     new StackLayoutItem(new Label { Text = "Имя слоя" }, true),
+                    new StackLayoutItem(new Label { Text = "Цвет", Width = 42 }, false),
                     new StackLayoutItem(new Label { Text = "Порядок", Width = 96 }, false)
                 }
             };
             _offsetRowsLayout.Items.Add(new StackLayoutItem(header, false));
+
             for (int i = 0; i < _offsetStepInputs.Count; i++)
             {
                 int rowIndex = i;
@@ -245,6 +250,25 @@ namespace ScriptShelfRhino8.UI
                 {
                     step.LayerName = layerBox.Text;
                     SaveOffsetSettings();
+                };
+
+                var colorButton = new Button
+                {
+                    Text = "■",
+                    Width = 42,
+                    BackgroundColor = ToEtoColor(step.LayerColor),
+                    ToolTip = "Цвет слоя: " + GetLayerColorText(step.LayerColor)
+                };
+                colorButton.Click += (s, e) =>
+                {
+                    System.Drawing.Color selectedColor = step.LayerColor;
+                    if (Rhino.UI.Dialogs.ShowColorDialog(ref selectedColor, false, "Цвет слоя"))
+                    {
+                        step.LayerColor = selectedColor;
+                        colorButton.BackgroundColor = ToEtoColor(selectedColor);
+                        colorButton.ToolTip = "Цвет слоя: " + GetLayerColorText(selectedColor);
+                        SaveOffsetSettings();
+                    }
                 };
 
                 var upButton = new Button
@@ -294,6 +318,7 @@ namespace ScriptShelfRhino8.UI
                     {
                         new StackLayoutItem(distanceBox, false),
                         new StackLayoutItem(layerBox, true),
+                        new StackLayoutItem(colorButton, false),
                         new StackLayoutItem(controls, false)
                     }
                 };
@@ -301,12 +326,34 @@ namespace ScriptShelfRhino8.UI
             }
         }
 
+        private static Eto.Drawing.Color ToEtoColor(System.Drawing.Color color)
+        {
+            return new Eto.Drawing.Color(
+                color.R / 255.0f,
+                color.G / 255.0f,
+                color.B / 255.0f);
+        }
+
+        private static string GetLayerColorText(System.Drawing.Color color)
+        {
+            return string.Format("#{0:X2}{1:X2}{2:X2}", color.R, color.G, color.B);
+        }
+
         private OffsetStepInput CreateOffsetStep(string distance, string layerName)
+        {
+            return CreateOffsetStep(distance, layerName, System.Drawing.Color.White);
+        }
+
+        private OffsetStepInput CreateOffsetStep(
+            string distance,
+            string layerName,
+            System.Drawing.Color layerColor)
         {
             return new OffsetStepInput
             {
                 Distance = distance ?? string.Empty,
-                LayerName = layerName ?? string.Empty
+                LayerName = layerName ?? string.Empty,
+                LayerColor = layerColor
             };
         }
 
@@ -361,7 +408,8 @@ namespace ScriptShelfRhino8.UI
                 ScriptShelfSettings.SaveOffsetSettings(
                     _parentLayerBox.Text,
                     _offsetStepInputs.Select(x => x.Distance).ToArray(),
-                    _offsetStepInputs.Select(x => x.LayerName).ToArray());
+                    _offsetStepInputs.Select(x => x.LayerName).ToArray(),
+                    _offsetStepInputs.Select(x => x.LayerColor).ToArray());
             }
             catch (Exception ex)
             {
@@ -556,6 +604,7 @@ namespace ScriptShelfRhino8.UI
 
             var distances = new List<double>();
             var layerNames = new List<string>();
+            var layerColors = new List<System.Drawing.Color>();
 
             for (int i = 0; i < _offsetStepInputs.Count; i++)
             {
@@ -598,6 +647,7 @@ namespace ScriptShelfRhino8.UI
 
                 distances.Add(distance);
                 layerNames.Add(layerName);
+                layerColors.Add(step.LayerColor);
             }
 
             string parentLayer = (_parentLayerBox.Text ?? string.Empty).Trim();
@@ -616,7 +666,8 @@ namespace ScriptShelfRhino8.UI
                 distances.ToArray(),
                 inward,
                 parentLayer,
-                layerNames.ToArray());
+                layerNames.ToArray(),
+                layerColors.ToArray());
 
             RhinoApp.RunScript("_ScriptShelfOffset", false);
         }
@@ -832,6 +883,7 @@ namespace ScriptShelfRhino8.UI
         {
             public string Distance { get; set; }
             public string LayerName { get; set; }
+            public System.Drawing.Color LayerColor { get; set; }
         }
     }
 }

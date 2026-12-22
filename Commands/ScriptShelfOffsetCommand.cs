@@ -20,6 +20,7 @@ namespace ScriptShelfRhino8.Commands
         private static bool _pendingInward;
         private static string _pendingParentLayerName;
         private static string[] _pendingLayerNames;
+        private static System.Drawing.Color[] _pendingLayerColors;
 
         public override string EnglishName => "ScriptShelfOffset";
 
@@ -27,7 +28,8 @@ namespace ScriptShelfRhino8.Commands
             double[] distances,
             bool inward,
             string parentLayerName,
-            string[] layerNames)
+            string[] layerNames,
+            System.Drawing.Color[] layerColors)
         {
             lock (PendingLock)
             {
@@ -35,6 +37,9 @@ namespace ScriptShelfRhino8.Commands
                 _pendingInward = inward;
                 _pendingParentLayerName = parentLayerName ?? string.Empty;
                 _pendingLayerNames = layerNames != null ? (string[])layerNames.Clone() : new string[0];
+                _pendingLayerColors = layerColors != null
+                    ? (System.Drawing.Color[])layerColors.Clone()
+                    : new System.Drawing.Color[0];
                 _hasPendingOffset = true;
             }
         }
@@ -43,7 +48,8 @@ namespace ScriptShelfRhino8.Commands
             out double[] distances,
             out bool inward,
             out string parentLayerName,
-            out string[] layerNames)
+            out string[] layerNames,
+            out System.Drawing.Color[] layerColors)
         {
             lock (PendingLock)
             {
@@ -51,12 +57,16 @@ namespace ScriptShelfRhino8.Commands
                 inward = _pendingInward;
                 parentLayerName = _pendingParentLayerName ?? string.Empty;
                 layerNames = _pendingLayerNames != null ? (string[])_pendingLayerNames.Clone() : new string[0];
+                layerColors = _pendingLayerColors != null
+                    ? (System.Drawing.Color[])_pendingLayerColors.Clone()
+                    : new System.Drawing.Color[0];
 
                 bool available = _hasPendingOffset;
                 _hasPendingOffset = false;
                 _pendingDistances = null;
                 _pendingParentLayerName = null;
                 _pendingLayerNames = null;
+                _pendingLayerColors = null;
                 return available;
             }
         }
@@ -67,18 +77,20 @@ namespace ScriptShelfRhino8.Commands
             bool inward;
             string parentLayerName;
             string[] layerNames;
+            System.Drawing.Color[] layerColors;
 
-            if (!TryTakePendingOffset(out distances, out inward, out parentLayerName, out layerNames))
+            if (!TryTakePendingOffset(out distances, out inward, out parentLayerName, out layerNames, out layerColors))
             {
                 RhinoApp.WriteLine("Script Shelf: запускайте оффсет кнопками панели Script Shelf.");
                 return Result.Failure;
             }
 
             if (distances == null || distances.Length == 0 ||
-                layerNames == null || layerNames.Length != distances.Length)
+                layerNames == null || layerNames.Length != distances.Length ||
+                layerColors == null || layerColors.Length != distances.Length)
             {
                 MessageBox.Show(
-                    "Для каждого расстояния должно быть указано ровно одно имя слоя.",
+                    "Для каждого шага должны быть указаны расстояние, имя и цвет слоя.",
                     "Script Shelf — Offset",
                     MessageBoxType.Warning);
                 return Result.Failure;
@@ -260,11 +272,24 @@ namespace ScriptShelfRhino8.Commands
                                 ? layerNames[step]
                                 : parentLayerName + "::" + layerNames[step];
 
-                            int targetLayerIndex = doc.Layers.AddPath(layerPath);
+                            int targetLayerIndex = doc.Layers.AddPath(layerPath, layerColors[step]);
                             if (targetLayerIndex < 0)
                             {
                                 warnings.Add(label + ", шаг " + (step + 1) + ": не удалось создать слой " + layerPath + ".");
                                 continue;
+                            }
+
+                            // AddPath sets colors for new layers. Explicitly update an existing
+                            // destination layer so it matches the selected color in the panel.
+                            Layer targetLayer = doc.Layers[targetLayerIndex];
+                            if (targetLayer != null && targetLayer.Color != layerColors[step])
+                            {
+                                targetLayer.Color = layerColors[step];
+                                if (!doc.Layers.Modify(targetLayer, targetLayerIndex, true))
+                                {
+                                    warnings.Add(label + ", шаг " + (step + 1) +
+                                        ": слой создан, но изменить его цвет не удалось.");
+                                }
                             }
 
                             layerIndices[step] = targetLayerIndex;

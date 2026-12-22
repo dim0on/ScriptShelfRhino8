@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Text;
 
 namespace ScriptShelfRhino8.Services
@@ -51,11 +51,13 @@ namespace ScriptShelfRhino8.Services
         public static void LoadOffsetSettings(
             out string parentLayer,
             out string[] distances,
-            out string[] layerNames)
+            out string[] layerNames,
+            out System.Drawing.Color[] layerColors)
         {
             parentLayer = string.Empty;
             distances = new[] { "1.0" };
             layerNames = new[] { "Offset_1" };
+            layerColors = new[] { System.Drawing.Color.White };
 
             try
             {
@@ -63,13 +65,19 @@ namespace ScriptShelfRhino8.Services
                     return;
 
                 string[] lines = File.ReadAllLines(OffsetSettingsFile, Encoding.UTF8);
-                if (lines.Length < 2 || !string.Equals(lines[0], "v1", StringComparison.Ordinal))
+                if (lines.Length < 2)
+                    return;
+
+                bool version1 = string.Equals(lines[0], "v1", StringComparison.Ordinal);
+                bool version2 = string.Equals(lines[0], "v2", StringComparison.Ordinal);
+                if (!version1 && !version2)
                     return;
 
                 parentLayer = Decode(lines[1]);
 
                 var loadedDistances = new List<string>();
                 var loadedLayerNames = new List<string>();
+                var loadedLayerColors = new List<System.Drawing.Color>();
 
                 for (int i = 2; i < lines.Length; i++)
                 {
@@ -77,13 +85,27 @@ namespace ScriptShelfRhino8.Services
                         continue;
 
                     string[] parts = lines[i].Split('|');
-                    if (parts.Length != 2)
+                    if ((version1 && parts.Length != 2) || (version2 && parts.Length != 3))
                         continue;
 
                     try
                     {
-                        loadedDistances.Add(Decode(parts[0]));
-                        loadedLayerNames.Add(Decode(parts[1]));
+                        string distance = Decode(parts[0]);
+                        string layerName = Decode(parts[1]);
+                        System.Drawing.Color color = System.Drawing.Color.White;
+
+                        if (version2)
+                        {
+                            int argb;
+                            if (!int.TryParse(parts[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out argb))
+                                continue;
+
+                            color = System.Drawing.Color.FromArgb(argb);
+                        }
+
+                        loadedDistances.Add(distance);
+                        loadedLayerNames.Add(layerName);
+                        loadedLayerColors.Add(color);
                     }
                     catch (FormatException)
                     {
@@ -91,10 +113,13 @@ namespace ScriptShelfRhino8.Services
                     }
                 }
 
-                if (loadedDistances.Count > 0 && loadedDistances.Count == loadedLayerNames.Count)
+                if (loadedDistances.Count > 0 &&
+                    loadedDistances.Count == loadedLayerNames.Count &&
+                    loadedDistances.Count == loadedLayerColors.Count)
                 {
                     distances = loadedDistances.ToArray();
                     layerNames = loadedLayerNames.ToArray();
+                    layerColors = loadedLayerColors.ToArray();
                 }
             }
             catch
@@ -106,21 +131,26 @@ namespace ScriptShelfRhino8.Services
         public static void SaveOffsetSettings(
             string parentLayer,
             string[] distances,
-            string[] layerNames)
+            string[] layerNames,
+            System.Drawing.Color[] layerColors)
         {
             var lines = new List<string>
             {
-                "v1",
+                "v2",
                 Encode(parentLayer ?? string.Empty)
             };
 
             int distanceCount = distances != null ? distances.Length : 0;
             int layerCount = layerNames != null ? layerNames.Length : 0;
-            int count = Math.Min(distanceCount, layerCount);
+            int colorCount = layerColors != null ? layerColors.Length : 0;
+            int count = Math.Min(Math.Min(distanceCount, layerCount), colorCount);
 
             for (int i = 0; i < count; i++)
             {
-                lines.Add(Encode(distances[i] ?? string.Empty) + "|" + Encode(layerNames[i] ?? string.Empty));
+                lines.Add(
+                    Encode(distances[i] ?? string.Empty) + "|" +
+                    Encode(layerNames[i] ?? string.Empty) + "|" +
+                    layerColors[i].ToArgb().ToString("X8", CultureInfo.InvariantCulture));
             }
 
             File.WriteAllLines(OffsetSettingsFile, lines, Encoding.UTF8);
