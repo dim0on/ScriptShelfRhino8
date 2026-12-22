@@ -1247,7 +1247,7 @@ namespace ScriptShelfRhino8.UI
             var list = new StackLayout
             {
                 Orientation = Orientation.Vertical,
-                Spacing = 3,
+                Spacing = 6,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
             string query = (_searchBox.Text ?? string.Empty).Trim();
@@ -1273,20 +1273,41 @@ namespace ScriptShelfRhino8.UI
             foreach (var group in groups)
             {
                 list.Items.Add(new StackLayoutItem(new Label { Text = group.Key }, false));
-                foreach (ScriptEntry script in group)
+
+                List<ScriptEntry> groupScripts = group.ToList();
+                for (int i = 0; i < groupScripts.Count; i += 2)
                 {
-                    var runButton = new Button
+                    var row = new StackLayout
                     {
-                        Text = script.Title,
-                        Enabled = script.IsRunnable,
-                        ToolTip = script.Description + Environment.NewLine + script.Status
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 5,
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch
                     };
-                    runButton.Click += (s, e) => RunScript(script);
-                    list.Items.Add(new StackLayoutItem(runButton, false));
+
+                    row.Items.Add(new StackLayoutItem(CreateScriptButton(groupScripts[i]), true));
+
+                    if (i + 1 < groupScripts.Count)
+                        row.Items.Add(new StackLayoutItem(CreateScriptButton(groupScripts[i + 1]), true));
+                    else
+                        row.Items.Add(new StackLayoutItem(new Panel(), true));
+
+                    list.Items.Add(new StackLayoutItem(row, false));
                 }
             }
 
             _scrollable.Content = list;
+        }
+
+        private Button CreateScriptButton(ScriptEntry script)
+        {
+            var runButton = new Button
+            {
+                Text = script.Title,
+                Enabled = script.IsRunnable,
+                ToolTip = script.Description + Environment.NewLine + script.Status
+            };
+            runButton.Click += (s, e) => RunScript(script);
+            return runButton;
         }
 
         private static bool Contains(string source, string value)
