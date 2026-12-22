@@ -52,7 +52,8 @@ Workflow запускается автоматически после push в ma
 1. Запусти Rhino 9 и RhinoCAM 2026 в одной сессии.
 2. Открой или создай Machining Job, дождись загрузки интерфейса RhinoCAM и переключись в нужный модуль (MILL/TURN).
 3. Во вкладке «RhinoCAM» нажми «Загрузить и проверить RhinoCAM API» либо выполни команду `ScriptShelfRhinoCamDiagnose`.
-4. Отчёт будет сохранён в:
+4. После успешной загрузки DLL отдельно нажми «Тест Initialize / Uninitialize» или выполни `ScriptShelfRhinoCamApiLifecycleTest`. Тест вызывает только пару методов API и не создаёт CAM-операции.
+5. Отчёты обеих проверок будут сохранены в:
    `%LOCALAPPDATA%\ScriptShelfRhino8\Diagnostics`
 
 Команда находит каталог фактически загруженного RhinoCAM `.rhp`, проверяет `MecSoftCAMNet.dll` рядом с ним и при необходимости загружает сборку в `AssemblyLoadContext.Default` процесса Rhino. Для зависимостей включён ограниченный поиск DLL в каталоге RhinoCAM; системные, RhinoCommon и Eto-сборки остаются на разрешении самого .NET. Затем команда проверяет наличие `MecSoftCAM.API`, методов `Initialize/Uninitialize/SetActiveModule`, `MOpManager` и фабрики 3-осевой операции. Она также перечисляет загруженные CAM-сборки/нативные модули и отражает API-метаданные. Загрузка DLL не вызывает `Initialize/Uninitialize`, не создаёт и не изменяет CAM-операции, не выбирает геометрию и не запускает регенерацию или постпроцессор.
