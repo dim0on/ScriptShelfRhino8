@@ -265,6 +265,7 @@ namespace ScriptShelfRhino8.UI
                 {
                     Text = "×",
                     Width = 28,
+                    Enabled = _offsetStepInputs.Count > 1,
                     ToolTip = "Удалить шаг"
                 };
 
@@ -328,6 +329,9 @@ namespace ScriptShelfRhino8.UI
 
         private void RemoveOffsetStep(OffsetStepInput step)
         {
+            if (_offsetStepInputs.Count <= 1)
+                return;
+
             if (_offsetStepInputs.Remove(step))
             {
                 RenderOffsetRows();
