@@ -23,10 +23,15 @@ namespace ScriptShelfRhino8.Commands
                 RhinoApp.WriteLine("ScriptShelf RhinoCAM diagnostics: " + result.Summary);
                 RhinoApp.WriteLine("Report: " + result.OutputPath);
 
-                if (!result.AssemblyFound)
+                if (!result.AssemblyFound && result.CamEvidenceFound)
                 {
                     RhinoApp.WriteLine(
-                        "Запустите RhinoCAM 2026 в этой сессии Rhino 9, откройте Machining Job и повторите команду.");
+                        "Найдены CAM-компоненты с другими именами. Смотрите список сборок/модулей в отчёте.");
+                }
+                else if (!result.AssemblyFound)
+                {
+                    RhinoApp.WriteLine(
+                        "В этом процессе не обнаружены CAM-сборки/модули. Проверьте сессию Rhino и откройте Machining Job.");
                 }
 
                 return Result.Success;
