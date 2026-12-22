@@ -12,6 +12,9 @@ namespace ScriptShelfRhino8.Services
         public string Error { get; set; }
         public string RequestedLayerFullPath { get; set; }
         public bool IncludeChildLayers { get; set; }
+        public int LayerTableSlotCount { get; set; }
+        public int LayerTableActiveCount { get; set; }
+        public int EnumeratedLayerCount { get; set; }
         public int MatchingLayerCount { get; set; }
         public int ObjectCount { get; set; }
         public int SelectableObjectCount { get; set; }
@@ -32,12 +35,11 @@ namespace ScriptShelfRhino8.Services
 
         public static RhinoCamLayerPreviewResult Preview(
             RhinoDoc doc,
-            string targetFullPath,
+            int targetLayerIndex,
             bool includeChildLayers)
         {
             var result = new RhinoCamLayerPreviewResult
             {
-                RequestedLayerFullPath = (targetFullPath ?? string.Empty).Trim(),
                 IncludeChildLayers = includeChildLayers
             };
 
@@ -47,55 +49,58 @@ namespace ScriptShelfRhino8.Services
                 return result;
             }
 
-            if (string.IsNullOrWhiteSpace(result.RequestedLayerFullPath))
-            {
-                result.Error = "Не указан полный путь слоя.";
-                return result;
-            }
+            result.LayerTableSlotCount = doc.Layers.Count;
+            result.LayerTableActiveCount = doc.Layers.ActiveCount;
 
+            // LayerTable.Count includes deleted/purged slots. The index equality check
+            // rejects the default-layer stand-in returned for an empty slot.
             var allLayers = new List<Layer>();
-            foreach (Layer layer in doc.Layers)
+            for (int i = 0; i < doc.Layers.Count; i++)
             {
-                if (layer != null && !layer.IsDeleted && !string.IsNullOrWhiteSpace(layer.FullPath))
+                Layer layer = doc.Layers[i];
+                if (layer == null || layer.Index != i || layer.IsDeleted)
+                    continue;
+
+                if (!string.IsNullOrWhiteSpace(layer.FullPath))
                     allLayers.Add(layer);
             }
 
-            bool exactLayerExists = allLayers.Any(layer =>
-                string.Equals(
-                    layer.FullPath,
-                    result.RequestedLayerFullPath,
-                    StringComparison.OrdinalIgnoreCase));
+            result.EnumeratedLayerCount = allLayers.Count;
 
-            if (!exactLayerExists)
+            Layer targetLayer = allLayers.FirstOrDefault(layer => layer.Index == targetLayerIndex);
+            if (targetLayer == null)
             {
-                result.Error = "Слой не найден. Обновите список слоёв или выберите существующий полный путь.";
+                result.Error = "Выбранный слой больше не существует. Обновите список слоёв.";
                 return result;
             }
 
-            string childPrefix = result.RequestedLayerFullPath + LayerPathSeparator;
+            result.RequestedLayerFullPath = targetLayer.FullPath;
+
+            string childPrefix = targetLayer.FullPath + LayerPathSeparator;
             var matchingLayers = allLayers
                 .Where(layer =>
-                    string.Equals(
-                        layer.FullPath,
-                        result.RequestedLayerFullPath,
-                        StringComparison.OrdinalIgnoreCase) ||
+                    layer.Index == targetLayerIndex ||
                     (includeChildLayers &&
                      layer.FullPath.StartsWith(
                          childPrefix,
                          StringComparison.OrdinalIgnoreCase)))
                 .OrderBy(layer => layer.FullPath, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(layer => layer.Index)
                 .ToList();
 
             var matchingLayerIndices = new HashSet<int>(
                 matchingLayers.Select(layer => layer.Index));
 
             result.MatchingLayerCount = matchingLayers.Count;
-            result.MatchingLayerPaths.AddRange(matchingLayers.Select(layer => layer.FullPath));
+            result.MatchingLayerPaths.AddRange(matchingLayers.Select(layer =>
+                string.Format("{0} [индекс {1}]", layer.FullPath, layer.Index)));
 
-            var layersByPath = allLayers.ToDictionary(
-                layer => layer.FullPath,
-                layer => layer,
-                StringComparer.OrdinalIgnoreCase);
+            var layersByPath = allLayers
+                .GroupBy(layer => layer.FullPath, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.First(),
+                    StringComparer.OrdinalIgnoreCase);
 
             var layerStates = matchingLayers.ToDictionary(
                 layer => layer.Index,
@@ -107,14 +112,14 @@ namespace ScriptShelfRhino8.Services
                 NormalObjects = true,
                 LockedObjects = true,
                 HiddenObjects = true,
-                ReferenceObjects = false,
+                ReferenceObjects = true,
                 IncludeLights = false,
                 IncludeGrips = false
             };
 
             foreach (RhinoObject rhinoObject in doc.Objects.GetObjectList(settings))
             {
-                if (rhinoObject == null || rhinoObject.IsDeleted || rhinoObject.IsReference)
+                if (rhinoObject == null || rhinoObject.IsDeleted)
                     continue;
 
                 int layerIndex = rhinoObject.Attributes.LayerIndex;
