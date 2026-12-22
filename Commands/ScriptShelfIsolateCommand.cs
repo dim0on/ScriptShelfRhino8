@@ -60,12 +60,12 @@ namespace ScriptShelfRhino8.Commands
                     return Result.Failure;
                 }
 
-                RhinoApp.WriteLine(
+                RhinoApp.WriteLine(string.Format(
                     "Script Shelf: оставлено объектов: {0}; скрыто: {1}; заблокированных объектов осталось видимыми: {2}; ошибок скрытия: {3}.",
                     isolationResult.IsolatedObjectCount,
                     isolationResult.HiddenObjectCount,
                     isolationResult.LockedObjectsLeftVisibleCount,
-                    isolationResult.FailedHideCount);
+                    isolationResult.FailedHideCount));
 
                 return Result.Success;
             }
