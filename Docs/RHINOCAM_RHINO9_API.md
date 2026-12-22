@@ -58,7 +58,7 @@ The report also flags an open question: verify whether `GetMOpCount(setup)` enum
 
 Do not add a compile-time reference to `MecSoftCAMNet.dll`: the CI build does not have the user local RhinoCAM installation, and Rhino 8 builds must remain independent of RhinoCAM 2026.
 
-The current Rhino 9 implementation discovers the path of the loaded RhinoCAM `.rhp` from the process module list, locates adjacent `MecSoftCAMNet.dll`, validates its managed assembly identity with `AssemblyName.GetAssemblyName`, and loads it through `AssemblyLoadContext.Default.LoadFromAssemblyPath`. It registers a constrained `AssemblyLoadContext.Default.Resolving` callback that probes the same RhinoCAM directory for non-framework managed dependencies. It deliberately avoids `Assembly.LoadFile`, which would isolate the DLL in a separate load context and complicate type identity.
+The current Rhino 9 implementation discovers the path of the loaded RhinoCAM `.rhp` from the process module list, locates adjacent `MecSoftCAMNet.dll`, reads its managed assembly identity with `AssemblyName.GetAssemblyName`, and loads it through `AssemblyLoadContext.Default.LoadFromAssemblyPath`. It registers a constrained `AssemblyLoadContext.Default.Resolving` callback that probes the same RhinoCAM directory for non-framework managed dependencies. It deliberately avoids `Assembly.LoadFile`, which would isolate the DLL in a separate load context and complicate type identity.
 
 For C# integration:
 
@@ -66,7 +66,6 @@ For C# integration:
 - Load from the exact directory of the RhinoCAM `.rhp` already present in the current Rhino process; do not use a hard-coded install path.
 - Reuse an assembly already loaded by RhinoCAM rather than loading a duplicate.
 - Validate `MecSoftCAM.API`, `Initialize/Uninitialize/SetActiveModule`, `MOpManager` and expected factory methods before enabling CAM actions.
-- Validate API version and required type/method presence before enabling CAM actions.
 - Serialize API calls on Rhino's UI/document thread; do not call the API concurrently.
 - Pair every successful Initialize with Uninitialize in a `finally` block.
 - Preserve and restore Rhino's current selection around `PopulateMOpWithSelectedGeometry`, because the documented/example workflow consumes the current Rhino selection.
@@ -88,7 +87,7 @@ The diagnostic:
 - lists .NET assemblies whose names or paths contain CAM/MecSoft/RhinoCAM;
 - scans already-loaded assembly metadata for types in the `MecSoftCAM` namespace, even when the assembly filename is different;
 - lists CAM/MecSoft/RhinoCAM native modules loaded into the current Rhino process and records the .NET AssemblyLoadContext;
-- distinguishes exact `MecSoftCAMNet` presence from alternate CAM module evidence;
+- distinguishes successful loading of the managed API DLL from native-only CAM module evidence;
 - loads the managed `MecSoftCAMNet.dll` when found; this is a runtime assembly-load action, not a CAM operation;
 - does not call `MecSoftCAM.API.Initialize()` or `Uninitialize()`;
 - does not invoke manager getters, constructors, CAM API methods, regeneration, or postprocessing;
@@ -101,6 +100,6 @@ Run it after starting RhinoCAM 2026 in Rhino 9. The command loads the managed AP
 ## Validation status
 
 - Build targets: Rhino 8 `net7.0` / `net8.0`; Rhino 9 `net10.0`.
-- API methods and limitations above are documented from the supplied report and examples, not checked against the installed RhinoCAM runtime in this environment.
-- Before enabling automatic CAM mutation, run a small read-only runtime probe in Rhino 9 with RhinoCAM loaded and verify exact method overloads, nested MOp enumeration, and the behavior of moving an operation into an existing MOp Set.
+- API signatures and limitations above are documented from the supplied SDK report and examples. The new loader has compiled in CI, but its runtime behavior has not yet been tested in the user installation.
+- After the DLL loads successfully, test the API lifecycle (`Initialize` followed by `Uninitialize` in `finally`) in a controlled Rhino 9 session before enabling operation creation. Then verify exact method overloads, nested MOp enumeration, and moving an operation into an existing MOp Set on a copy of a CAM job.
 - Do not automatically invoke a postprocessor.
