@@ -53,7 +53,7 @@ Workflow запускается автоматически после push в ma
 2. Открой или создай Machining Job, дождись загрузки интерфейса RhinoCAM и переключись в нужный модуль (MILL/TURN).
 3. Во вкладке «RhinoCAM» нажми «Диагностика RhinoCAM API» либо выполни команду `ScriptShelfRhinoCamDiagnose`.
 4. Отчёт будет сохранён в:
-   `%LOCALAPPDATA%\\ScriptShelfRhino8\\Diagnostics`
+   `%LOCALAPPDATA%\ScriptShelfRhino8\Diagnostics`
 
 Диагностика ищет уже загруженную сборку `MecSoftCAMNet` через `AppDomain.CurrentDomain.GetAssemblies()`. Она не загружает защищённую DLL с диска, не вызывает `Initialize/Uninitialize`, не создаёт и не изменяет CAM-операции, не выбирает геометрию и не запускает регенерацию или постпроцессор.
 
