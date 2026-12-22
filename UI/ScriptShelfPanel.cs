@@ -28,6 +28,8 @@ namespace ScriptShelfRhino8.UI
         private readonly CheckBox _rhinoCamIncludeChildrenCheckBox;
         private readonly Label _rhinoCamStatusLabel;
         private readonly TextArea _rhinoCamReportArea;
+        private readonly List<int> _rhinoCamLayerIndices = new List<int>();
+        private readonly List<string> _rhinoCamLayerPaths = new List<string>();
 
         private FileSystemWatcher _watcher;
         private System.Threading.Timer _refreshTimer;
@@ -220,7 +222,9 @@ namespace ScriptShelfRhino8.UI
 
         private void RefreshRhinoCamLayerList()
         {
-            _rhinoCamLayerDropDown.Items.Clear();
+            _rhinoCamLayerDropDown.DataStore = null;
+            _rhinoCamLayerIndices.Clear();
+            _rhinoCamLayerPaths.Clear();
 
             RhinoDoc doc = RhinoDoc.ActiveDoc;
             if (doc == null)
@@ -230,35 +234,79 @@ namespace ScriptShelfRhino8.UI
                 return;
             }
 
-            var paths = new List<string>();
-            foreach (Rhino.DocObjects.Layer layer in doc.Layers)
+            // Walk the layer table by index. Count includes deleted/purged slots;
+            // Layer.Index == requested index rejects empty stand-in entries.
+            var layers = new List<Rhino.DocObjects.Layer>();
+            for (int i = 0; i < doc.Layers.Count; i++)
             {
-                if (layer != null && !layer.IsDeleted &&
-                    !string.IsNullOrWhiteSpace(layer.FullPath))
-                {
-                    paths.Add(layer.FullPath);
-                }
+                Rhino.DocObjects.Layer layer = doc.Layers[i];
+                if (layer == null || layer.Index != i || layer.IsDeleted)
+                    continue;
+
+                if (!string.IsNullOrWhiteSpace(layer.FullPath))
+                    layers.Add(layer);
             }
 
-            paths = paths
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase)
+            layers = layers
+                .OrderBy(layer => layer.FullPath, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(layer => layer.Index)
                 .ToList();
 
-            foreach (string path in paths)
-                _rhinoCamLayerDropDown.Items.Add(new ListItem { Text = path });
+            var duplicatePathCounts = layers
+                .GroupBy(layer => layer.FullPath, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
 
-            if (paths.Count > 0)
-                _rhinoCamLayerDropDown.SelectedIndex = 0;
+            var displayItems = new List<string>();
+            foreach (Rhino.DocObjects.Layer layer in layers)
+            {
+                string displayName = layer.FullPath;
+                int duplicateCount;
+                if (duplicatePathCounts.TryGetValue(layer.FullPath, out duplicateCount) && duplicateCount > 1)
+                    displayName += "  [индекс " + layer.Index.ToString(CultureInfo.InvariantCulture) + "]";
+
+                if (layer.IsReferenceParentLayer)
+                    displayName = "[Корень ссылки] " + displayName;
+                else if (layer.IsReference)
+                    displayName = "[Ссылка] " + displayName;
+
+                if (!layer.IsVisibleInUserInterface)
+                    displayName = "[Скрыт в списке слоёв Rhino] " + displayName;
+
+                displayItems.Add(displayName);
+                _rhinoCamLayerIndices.Add(layer.Index);
+                _rhinoCamLayerPaths.Add(layer.FullPath);
+            }
+
+            // Eto's documented DropDown data source is a string collection.
+            // Keep the source path/index separately; display labels may contain diagnostics.
+            _rhinoCamLayerDropDown.DataStore = displayItems.ToArray();
+            _rhinoCamLayerDropDown.SelectedIndex = displayItems.Count > 0 ? 0 : -1;
+
+            int referenceCount = layers.Count(layer => layer.IsReference || layer.IsReferenceParentLayer);
+            int activeCount = doc.Layers.ActiveCount;
+            int tableSlotCount = doc.Layers.Count;
+            string countWarning = layers.Count == activeCount
+                ? string.Empty
+                : string.Format(
+                    " ВНИМАНИЕ: обход вернул {0}, ActiveCount сообщает {1}.",
+                    layers.Count,
+                    activeCount);
 
             _rhinoCamStatusLabel.Text = string.Format(
-                "Активный документ: {0}. Слоёв: {1}.",
+                "Документ: {0}. Слоёв найдено: {1}; активных в таблице: {2}; слотов таблицы: {3}; ссылочных: {4}.{5}",
                 doc.Name,
-                paths.Count);
+                layers.Count,
+                activeCount,
+                tableSlotCount,
+                referenceCount,
+                countWarning);
+
             _rhinoCamReportArea.Text =
-                "Выберите слой и нажмите «Проверить геометрию».\n" +
-                "На этом этапе ScriptShelf только анализирует документ Rhino: " +
-                "объекты не выделяются, не меняются и не передаются в RhinoCAM.";
+                "Список построен прямым обходом LayerTable по индексам. " +
+                "Пустые слоты и удалённые записи пропускаются; повторяющиеся FullPath не удаляются.\n" +
+                "Метки [Ссылка] и [Корень ссылки] относятся к reference/worksession слоям. " +
+                "Метка [Скрыт в списке слоёв Rhino] означает IsVisibleInUserInterface=false.\n\n" +
+                "Если количество найденных слоёв отличается от ActiveCount, сообщите оба числа.";
         }
 
         private void PreviewRhinoCamLayerGeometry()
@@ -271,17 +319,18 @@ namespace ScriptShelfRhino8.UI
             }
 
             int selectedIndex = _rhinoCamLayerDropDown.SelectedIndex;
-            if (selectedIndex < 0 || selectedIndex >= _rhinoCamLayerDropDown.Items.Count)
+            if (selectedIndex < 0 || selectedIndex >= _rhinoCamLayerIndices.Count)
             {
                 _rhinoCamStatusLabel.Text = "Выберите слой из списка.";
                 return;
             }
 
-            string layerFullPath = _rhinoCamLayerDropDown.Items[selectedIndex].Text;
+            int layerTableIndex = _rhinoCamLayerIndices[selectedIndex];
+            string layerFullPath = _rhinoCamLayerPaths[selectedIndex];
             bool includeChildren = _rhinoCamIncludeChildrenCheckBox.Checked == true;
 
             RhinoCamLayerPreviewResult result =
-                RhinoCamLayerGeometryFinder.Preview(doc, layerFullPath, includeChildren);
+                RhinoCamLayerGeometryFinder.Preview(doc, layerTableIndex, includeChildren);
 
             if (!result.Success)
             {
@@ -292,9 +341,13 @@ namespace ScriptShelfRhino8.UI
 
             var report = new StringBuilder();
             report.AppendLine("Предварительный просмотр геометрии");
-            report.AppendLine("Слой: " + result.RequestedLayerFullPath);
+            report.AppendLine("Слой: " + layerFullPath);
+            report.AppendLine("Индекс слоя: " + layerTableIndex.ToString(CultureInfo.InvariantCulture));
             report.AppendLine("Режим: " + (includeChildren ? "слой и дочерние слои" : "только указанный слой"));
-            report.AppendLine("Найдено слоёв: " + result.MatchingLayerCount);
+            report.AppendLine("Слотов таблицы: " + result.LayerTableSlotCount);
+            report.AppendLine("Активных слоёв по таблице: " + result.LayerTableActiveCount);
+            report.AppendLine("Слоёв найдено обходом: " + result.EnumeratedLayerCount);
+            report.AppendLine("Найдено слоёв в ветке: " + result.MatchingLayerCount);
             report.AppendLine("Найдено объектов: " + result.ObjectCount);
             report.AppendLine("Обычные и потенциально выбираемые: " + result.SelectableObjectCount);
             report.AppendLine("Скрытые или невидимые: " + result.HiddenOrInvisibleObjectCount);
