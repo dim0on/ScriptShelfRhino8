@@ -21,6 +21,7 @@ namespace ScriptShelfRhino8.Commands
             {
                 getObject.SetCommandPrompt("Выберите один замкнутый плоский контур для изоляции");
                 getObject.GeometryFilter = ObjectType.Curve;
+                getObject.GroupSelect = false;
                 getObject.SubObjectSelect = false;
                 getObject.EnableClearObjectsOnEntry(false);
                 getObject.EnableUnselectObjectsOnExit(false);
@@ -56,7 +57,7 @@ namespace ScriptShelfRhino8.Commands
 
                 if (!isolationResult.Success)
                 {
-                    RhinoApp.WriteLine("Script Shelf: {0}", isolationResult.Error);
+                    RhinoApp.WriteLine("Script Shelf: " + isolationResult.Error);
                     return Result.Failure;
                 }
 
