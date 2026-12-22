@@ -226,6 +226,15 @@ namespace ScriptShelfRhino8.UI
             diagnoseCamApiButton.Click += (s, e) =>
                 RhinoApp.RunScript("_ScriptShelfRhinoCamDiagnose", false);
             layout.AddRow(diagnoseCamApiButton);
+
+            var lifecycleTestButton = new Button
+            {
+                Text = "Тест Initialize / Uninitialize",
+                ToolTip = "Явно вызвать MecSoftCAM.API.Initialize(), а при успехе гарантированно вызвать Uninitialize(). Нужен открытый Machining Job; операции, геометрия, регенерация и постпроцессинг не затрагиваются."
+            };
+            lifecycleTestButton.Click += (s, e) =>
+                RhinoApp.RunScript("_ScriptShelfRhinoCamApiLifecycleTest", false);
+            layout.AddRow(lifecycleTestButton);
 #else
             layout.AddRow(new Label
             {
