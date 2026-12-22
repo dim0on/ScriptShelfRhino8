@@ -76,6 +76,26 @@ For C# integration:
 - Preserve and restore Rhino's current selection around `PopulateMOpWithSelectedGeometry`, because the documented/example workflow consumes the current Rhino selection.
 - Keep layer-to-object mapping rules in ScriptShelf JSON; do not assume `.vkb` stores nested Rhino layer paths.
 
+## Read-only runtime diagnostic module
+
+The plug-in now includes a Rhino 9-only command: `ScriptShelfRhinoCamDiagnose`.
+
+Implementation:
+- `Services/RhinoCamApiDiagnostics.cs`
+- `Commands/ScriptShelfRhinoCamDiagnoseCommand.cs`
+- Button in the RhinoCAM tab of the `net10.0` build.
+
+The diagnostic:
+- finds an already-loaded assembly by the simple name `MecSoftCAMNet` in `AppDomain.CurrentDomain.GetAssemblies()`;
+- does not load the protected DLL from disk;
+- does not call `MecSoftCAM.API.Initialize()` or `Uninitialize()`;
+- does not invoke manager getters, constructors, CAM API methods, regeneration, or postprocessing;
+- reflects types, constructors, properties, fields, method overloads, parameter names/types, access modifiers and static/instance status;
+- reports missing or partially loadable type metadata and includes a dedicated MOp Set method search;
+- writes a UTF-8 report to `%LOCALAPPDATA%\\ScriptShelfRhino8\\Diagnostics`.
+
+Run it only after starting RhinoCAM 2026 in Rhino 9 and opening a Machining Job. If the CAM assembly is not loaded, the report records that state and explains how to retry. The command is read-only and safe to run against an existing CAM job.
+
 ## Validation status
 
 - Build targets: Rhino 8 `net7.0` / `net8.0`; Rhino 9 `net10.0`.
