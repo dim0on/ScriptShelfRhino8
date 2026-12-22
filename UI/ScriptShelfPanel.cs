@@ -24,13 +24,15 @@ namespace ScriptShelfRhino8.UI
         private readonly StackLayout _offsetRowsLayout;
         private readonly List<OffsetStepInput> _offsetStepInputs = new List<OffsetStepInput>();
 
-        private readonly GridView _rhinoCamLayerGrid;
+        private readonly Button _rhinoCamSelectLayersButton;
         private readonly Label _rhinoCamLayerSelectionLabel;
         private readonly CheckBox _rhinoCamIncludeChildrenCheckBox;
         private readonly Label _rhinoCamStatusLabel;
         private readonly TextArea _rhinoCamReportArea;
         private readonly List<RhinoCamLayerListItem> _rhinoCamLayerRows =
             new List<RhinoCamLayerListItem>();
+        private readonly HashSet<int> _rhinoCamSelectedLayerIndices =
+            new HashSet<int>();
 
         private FileSystemWatcher _watcher;
         private System.Threading.Timer _refreshTimer;
@@ -54,20 +56,9 @@ namespace ScriptShelfRhino8.UI
                 HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
 
-            _rhinoCamLayerGrid = new GridView
-            {
-                AllowMultipleSelection = true,
-                AllowEmptySelection = true,
-                ShowHeader = false,
-                Height = 190
-            };
-            _rhinoCamLayerGrid.Columns.Add(new GridColumn
-            {
-                DataCell = new TextBoxCell("DisplayName"),
-                HeaderText = "Слои"
-            });
+            _rhinoCamSelectLayersButton = new Button { Text = "Выбрать слои…" };
+            _rhinoCamSelectLayersButton.Click += (s, e) => ShowRhinoCamLayerSelector();
             _rhinoCamLayerSelectionLabel = new Label { Text = "Выбрано слоёв: 0" };
-            _rhinoCamLayerGrid.SelectionChanged += (s, e) => UpdateRhinoCamLayerSelectionLabel();
 
             _rhinoCamIncludeChildrenCheckBox = new CheckBox
             {
@@ -218,11 +209,7 @@ namespace ScriptShelfRhino8.UI
             {
                 Text = "Поиск объектов Rhino по полному пути слоя"
             });
-            layout.AddRow(new Label
-            {
-                Text = "Слои (Ctrl+клик — добавить или убрать; Shift+клик — выбрать диапазон)"
-            });
-            layout.AddRow(_rhinoCamLayerGrid);
+            layout.AddRow(_rhinoCamSelectLayersButton);
             layout.AddRow(_rhinoCamLayerSelectionLabel);
             layout.AddRow(_rhinoCamIncludeChildrenCheckBox);
             layout.AddRow(buttons);
@@ -241,13 +228,13 @@ namespace ScriptShelfRhino8.UI
 
         private void RefreshRhinoCamLayerList()
         {
-            _rhinoCamLayerGrid.DataStore = null;
             _rhinoCamLayerRows.Clear();
-            UpdateRhinoCamLayerSelectionLabel();
 
             RhinoDoc doc = RhinoDoc.ActiveDoc;
             if (doc == null)
             {
+                _rhinoCamSelectedLayerIndices.Clear();
+                UpdateRhinoCamLayerSelectionLabel();
                 _rhinoCamStatusLabel.Text = "Нет активного документа Rhino.";
                 _rhinoCamReportArea.Text = string.Empty;
                 return;
@@ -298,7 +285,8 @@ namespace ScriptShelfRhino8.UI
                 });
             }
 
-            _rhinoCamLayerGrid.DataStore = _rhinoCamLayerRows.ToList();
+            _rhinoCamSelectedLayerIndices.IntersectWith(
+                _rhinoCamLayerRows.Select(layer => layer.LayerIndex));
             UpdateRhinoCamLayerSelectionLabel();
 
             int referenceCount = layers.Count(layer => layer.IsReference || layer.IsReferenceParentLayer);
@@ -330,12 +318,136 @@ namespace ScriptShelfRhino8.UI
 
         private void UpdateRhinoCamLayerSelectionLabel()
         {
-            int selectedCount = _rhinoCamLayerGrid.SelectedItems
-                .OfType<RhinoCamLayerListItem>()
-                .Count();
+            _rhinoCamLayerSelectionLabel.Text = string.Format(
+                "Выбрано слоёв: {0} из {1}",
+                _rhinoCamSelectedLayerIndices.Count.ToString(CultureInfo.InvariantCulture),
+                _rhinoCamLayerRows.Count.ToString(CultureInfo.InvariantCulture));
+        }
 
-            _rhinoCamLayerSelectionLabel.Text = "Выбрано слоёв: " +
-                selectedCount.ToString(CultureInfo.InvariantCulture);
+        private void ShowRhinoCamLayerSelector()
+        {
+            if (_rhinoCamLayerRows.Count == 0)
+            {
+                _rhinoCamStatusLabel.Text = "В документе не найдено слоёв для выбора.";
+                return;
+            }
+
+            var grid = new GridView
+            {
+                AllowMultipleSelection = true,
+                AllowEmptySelection = true,
+                ShowHeader = false
+            };
+            grid.Columns.Add(new GridColumn
+            {
+                DataCell = new TextBoxCell("DisplayName"),
+                HeaderText = "Слои",
+                Expand = true,
+                Resizable = true
+            });
+            grid.DataStore = _rhinoCamLayerRows.ToList();
+
+            grid.SelectedRows = _rhinoCamLayerRows
+                .Select((layer, rowIndex) => new { layer, rowIndex })
+                .Where(item => _rhinoCamSelectedLayerIndices.Contains(item.layer.LayerIndex))
+                .Select(item => item.rowIndex)
+                .ToArray();
+
+            var selectionInfo = new Label();
+            Action updateSelectionInfo = () =>
+            {
+                selectionInfo.Text = "Отмечено слоёв: " +
+                    grid.SelectedRows.Count().ToString(CultureInfo.InvariantCulture);
+            };
+            grid.SelectionChanged += (s, e) => updateSelectionInfo();
+            updateSelectionInfo();
+
+            var selectAllButton = new Button { Text = "Выбрать все" };
+            var clearSelectionButton = new Button { Text = "Снять выбор" };
+            var applyButton = new Button { Text = "Применить" };
+            var cancelButton = new Button { Text = "Отмена" };
+
+            selectAllButton.Click += (s, e) =>
+            {
+                grid.SelectAll();
+                updateSelectionInfo();
+            };
+            clearSelectionButton.Click += (s, e) =>
+            {
+                grid.UnselectAll();
+                updateSelectionInfo();
+            };
+
+            bool accepted = false;
+            HashSet<int> newSelection = null;
+
+            var dialog = new Dialog
+            {
+                Title = "Выбор слоёв Rhino для RhinoCAM",
+                Resizable = true,
+                ClientSize = new Size(900, 620)
+            };
+
+            applyButton.Click += (s, e) =>
+            {
+                newSelection = new HashSet<int>(
+                    grid.SelectedItems
+                        .OfType<RhinoCamLayerListItem>()
+                        .Select(layer => layer.LayerIndex));
+                accepted = true;
+                dialog.Close();
+            };
+            cancelButton.Click += (s, e) => dialog.Close();
+
+            var selectionButtons = new StackLayout
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Items =
+                {
+                    new StackLayoutItem(selectAllButton, false),
+                    new StackLayoutItem(clearSelectionButton, false),
+                    new StackLayoutItem(selectionInfo, true)
+                }
+            };
+            var dialogButtons = new StackLayout
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Items =
+                {
+                    new StackLayoutItem(applyButton, true),
+                    new StackLayoutItem(cancelButton, true)
+                }
+            };
+
+            var dialogLayout = new DynamicLayout
+            {
+                Padding = new Padding(10),
+                Spacing = new Size(5, 5)
+            };
+            dialogLayout.AddRow(new Label
+            {
+                Text = "Ctrl+клик — добавить или убрать слой; Shift+клик — выбрать диапазон. " +
+                       "Окно можно растягивать за края."
+            });
+            dialogLayout.Add(grid, true, true);
+            dialogLayout.AddRow(selectionButtons);
+            dialogLayout.AddRow(dialogButtons);
+
+            dialog.Content = dialogLayout;
+            dialog.DefaultButton = applyButton;
+            dialog.AbortButton = cancelButton;
+            dialog.ShowModal(RhinoEtoApp.MainWindow);
+
+            if (accepted)
+            {
+                _rhinoCamSelectedLayerIndices.Clear();
+                if (newSelection != null)
+                    _rhinoCamSelectedLayerIndices.UnionWith(newSelection);
+
+                UpdateRhinoCamLayerSelectionLabel();
+            }
         }
 
         private static bool IsLayerVisibleInUserInterface(Rhino.DocObjects.Layer layer)
@@ -368,19 +480,13 @@ namespace ScriptShelfRhino8.UI
                 return;
             }
 
-            List<RhinoCamLayerListItem> selectedLayers = _rhinoCamLayerGrid.SelectedItems
-                .OfType<RhinoCamLayerListItem>()
-                .ToList();
+            List<int> selectedLayerIndices = _rhinoCamSelectedLayerIndices.ToList();
 
-            if (selectedLayers.Count == 0)
+            if (selectedLayerIndices.Count == 0)
             {
                 _rhinoCamStatusLabel.Text = "Выберите один или несколько слоёв.";
                 return;
             }
-
-            List<int> selectedLayerIndices = selectedLayers
-                .Select(layer => layer.LayerIndex)
-                .ToList();
 
             bool includeChildren = _rhinoCamIncludeChildrenCheckBox.Checked == true;
 
