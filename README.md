@@ -1,14 +1,17 @@
-# Script Shelf for Rhino 8
+# Script Shelf for Rhino 8 and Rhino 9
 
-Библиотека инструментов внутри Rhino 8. Плагин добавляет закрепляемую панель Script Shelf с вкладками «Скрипты», «Оффсет» и «RhinoCAM».
+Библиотека инструментов внутри Rhino 8 и Rhino 9. Плагин добавляет закрепляемую панель Script Shelf с вкладками «Скрипты», «Оффсет» и «RhinoCAM».
 
 ## Как получить готовый плагин без Visual Studio
 
 1. Открой вкладку Actions.
 2. Выбери workflow Build Script Shelf for Rhino 8.
 3. Открой последний завершённый запуск.
-4. Скачай artifact ScriptShelfRhino8-net8.0 для Rhino 8.20+ либо ScriptShelfRhino8-net7.0 для Rhino 8, работающей на .NET 7.
-5. Распакуй ZIP artifact. Внутри находится ScriptShelfRhino8.rhp.
+4. Выбери artifact по версии Rhino:
+   - `ScriptShelfRhino8-net7.0` — Rhino 8 с .NET 7 (обычно Rhino 8.0–8.19).
+   - `ScriptShelfRhino8-net8.0` — Rhino 8 с .NET 8 (обычно Rhino 8.20+).
+   - `ScriptShelfRhino8-net10.0` — Rhino 9 с .NET 10.
+5. Распакуй ZIP artifact. Внутри находится `ScriptShelfRhino8.rhp`.
 
 Workflow запускается автоматически после push в main, при pull request и вручную через Run workflow. Артефакты хранятся 30 дней.
 
@@ -83,7 +86,7 @@ Workflow запускается автоматически после push в ma
 
 ## Runtime и безопасность
 
-Проект собирается отдельно под net7.0 и net8.0. Rhino 8.0–8.19 обычно использует .NET 7; Rhino 8.20+ по умолчанию использует .NET 8. Rhino 8.12+ также может быть настроен на .NET 8 вручную. Фактический runtime можно проверить командой SetDotNetRuntime.
+Проект собирается отдельно под net7.0, net8.0 и net10.0. Для Rhino 8 используются RhinoCommon 8.34.26223.11001 и net7/net8: Rhino 8.0–8.19 обычно использует .NET 7, Rhino 8.20+ — .NET 8. Для Rhino 9 используется net10.0 и RhinoCommon 9.2.26342.13001 (SDK стабильной Rhino 9 SR2). Rhino 9 по умолчанию работает на .NET 10. Фактический runtime Rhino можно проверить командой SetDotNetRuntime.
 
 Плагин предназначен для IronPython 2.7. Файлы с заголовком #! python 3 отключаются. Это не мешает другим компонентам Rhino загружать CPython 3, если они используют его отдельно.
 
@@ -91,6 +94,6 @@ Python-файлы не исполняются при сканировании. �
 
 ## Сборка локально (необязательно)
 
-Проект использует C#, RhinoCommon NuGet 8.34.26223.11001 и multi-target net7.0/net8.0. Локально его можно собрать командой dotnet build ScriptShelfRhino8.csproj -c Release. Visual Studio для этого не нужна, достаточно .NET SDK и доступа к NuGet. Основной сценарий для пользователя — скачать готовый artifact из GitHub Actions.
+Проект использует C#, RhinoCommon NuGet 8.34.26223.11001 для Rhino 8 и 9.2.26342.13001 для Rhino 9, multi-target net7.0/net8.0/net10.0. Локально его можно собрать командой dotnet build ScriptShelfRhino8.csproj -c Release. Visual Studio для этого не нужна, достаточно .NET SDK и доступа к NuGet. Основной сценарий для пользователя — скачать готовый artifact из GitHub Actions.
 
 Путь к выбранной папке хранится в %APPDATA%\ScriptShelfRhino8\scripts-folder.txt. Параметры оффсета хранятся отдельно в %APPDATA%\ScriptShelfRhino8\offset-settings.txt.
