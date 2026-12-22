@@ -112,14 +112,14 @@ namespace ScriptShelfRhino8.Services
                 NormalObjects = true,
                 LockedObjects = true,
                 HiddenObjects = true,
-                ReferenceObjects = true,
+                ReferenceObjects = false,
                 IncludeLights = false,
                 IncludeGrips = false
             };
 
             foreach (RhinoObject rhinoObject in doc.Objects.GetObjectList(settings))
             {
-                if (rhinoObject == null || rhinoObject.IsDeleted)
+                if (rhinoObject == null || rhinoObject.IsDeleted || rhinoObject.IsReference)
                     continue;
 
                 int layerIndex = rhinoObject.Attributes.LayerIndex;
