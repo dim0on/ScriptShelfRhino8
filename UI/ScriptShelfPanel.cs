@@ -124,11 +124,17 @@ namespace ScriptShelfRhino8.UI
             var applyButton = new Button { Text = "Подключить папку" };
             var refreshButton = new Button { Text = "Обновить" };
             var openFolderButton = new Button { Text = "Открыть папку" };
+            var isolateBoundaryButton = new Button
+            {
+                Text = "Изолировать по контуру",
+                ToolTip = "Оставить видимыми выбранный замкнутый контур и объекты внутри его проекции или касающиеся границы."
+            };
 
             browseButton.Click += OnBrowseFolder;
             applyButton.Click += (s, e) => ApplyFolder(_folderBox.Text, true);
             refreshButton.Click += (s, e) => RefreshCatalog();
             openFolderButton.Click += (s, e) => OpenCurrentFolder();
+            isolateBoundaryButton.Click += (s, e) => RhinoApp.RunScript("_ScriptShelfIsolate", false);
 
             var folderButtons = new StackLayout
             {
@@ -156,6 +162,7 @@ namespace ScriptShelfRhino8.UI
             scriptsLayout.AddRow(_folderBox);
             scriptsLayout.AddRow(folderButtons);
             scriptsLayout.AddRow(actionButtons);
+            scriptsLayout.AddRow(isolateBoundaryButton);
             scriptsLayout.AddRow(new Label { Text = "Фильтр" });
             scriptsLayout.AddRow(_searchBox);
             scriptsLayout.AddRow(_statusLabel);
