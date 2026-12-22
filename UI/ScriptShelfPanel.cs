@@ -269,7 +269,7 @@ namespace ScriptShelfRhino8.UI
                 else if (layer.IsReference)
                     displayName = "[Ссылка] " + displayName;
 
-                if (!layer.IsVisibleInUserInterface)
+                if (!IsLayerVisibleInUserInterface(layer))
                     displayName = "[Скрыт в списке слоёв Rhino] " + displayName;
 
                 displayItems.Add(displayName);
@@ -307,6 +307,27 @@ namespace ScriptShelfRhino8.UI
                 "Метки [Ссылка] и [Корень ссылки] относятся к reference/worksession слоям. " +
                 "Метка [Скрыт в списке слоёв Rhino] означает IsVisibleInUserInterface=false.\n\n" +
                 "Если количество найденных слоёв отличается от ActiveCount, сообщите оба числа.";
+        }
+
+        private static bool IsLayerVisibleInUserInterface(Rhino.DocObjects.Layer layer)
+        {
+            if (layer == null)
+                return false;
+
+            // This runtime-only property was added after the earliest Rhino 8 releases.
+            // Reflection keeps the plug-in loadable in earlier Rhino 8 builds.
+            try
+            {
+                var property = layer.GetType().GetProperty("IsVisibleInUserInterface");
+                if (property == null || property.PropertyType != typeof(bool))
+                    return true;
+
+                return (bool)property.GetValue(layer, null);
+            }
+            catch
+            {
+                return true;
+            }
         }
 
         private void PreviewRhinoCamLayerGeometry()
