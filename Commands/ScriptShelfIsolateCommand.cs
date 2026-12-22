@@ -61,10 +61,11 @@ namespace ScriptShelfRhino8.Commands
                 }
 
                 RhinoApp.WriteLine(string.Format(
-                    "Script Shelf: оставлено объектов: {0}; скрыто: {1}; заблокированных объектов осталось видимыми: {2}; ошибок скрытия: {3}.",
+                    "Script Shelf: оставлено объектов: {0}; скрыто: {1}; заблокированных осталось видимыми: {2}; предупреждений проверки геометрии: {3}; ошибок скрытия: {4}.",
                     isolationResult.IsolatedObjectCount,
                     isolationResult.HiddenObjectCount,
                     isolationResult.LockedObjectsLeftVisibleCount,
+                    isolationResult.GeometryCheckWarningCount,
                     isolationResult.FailedHideCount));
 
                 return Result.Success;
