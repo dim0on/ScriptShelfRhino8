@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Rhino 8.0-8.19 commonly runs on .NET 7; Rhino 8.20+ defaults to .NET 8. -->
-    <TargetFrameworks>net7.0;net8.0</TargetFrameworks>
+    <!-- Rhino 8: net7/net8. Rhino 9: net10 with matching RhinoCommon 9 SDK. -->
+    <TargetFrameworks>net7.0;net8.0;net10.0</TargetFrameworks>
     <TargetExt>.rhp</TargetExt>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <AssemblyName>ScriptShelfRhino8</AssemblyName>
@@ -12,13 +12,16 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <AssemblyTitle>Script Shelf for Rhino 8</AssemblyTitle>
-    <Description>Folder-based script palette for Rhino 8 with IronPython 2.7 execution.</Description>
+    <AssemblyTitle>Script Shelf for Rhino</AssemblyTitle>
+    <Description>Script and geometry productivity tools for Rhino 8 and Rhino 9.</Description>
     <Company>ScriptShelfRhino8</Company>
     <Product>Script Shelf for Rhino</Product>
     <Version>0.5.0</Version>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net7.0' Or '$(TargetFramework)' == 'net8.0'">
     <PackageReference Include="RhinoCommon" Version="8.34.26223.11001" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="RhinoCommon" Version="9.2.26342.13001" ExcludeAssets="runtime" />
   </ItemGroup>
 </Project>
