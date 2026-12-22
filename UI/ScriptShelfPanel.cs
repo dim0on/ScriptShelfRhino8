@@ -207,7 +207,6 @@ namespace ScriptShelfRhino8.UI
         private void RenderOffsetRows()
         {
             _offsetRowsLayout.Items.Clear();
-
             var header = new StackLayout
             {
                 Orientation = Orientation.Horizontal,
@@ -220,11 +219,33 @@ namespace ScriptShelfRhino8.UI
                 }
             };
             _offsetRowsLayout.Items.Add(new StackLayoutItem(header, false));
-
             for (int i = 0; i < _offsetStepInputs.Count; i++)
             {
                 int rowIndex = i;
                 OffsetStepInput step = _offsetStepInputs[i];
+
+                // Recreate visual controls from the row model to avoid re-parenting Eto controls.
+                var distanceBox = new TextBox
+                {
+                    Text = step.Distance ?? string.Empty,
+                    Width = 100,
+                    PlaceholderText = "1.0"
+                };
+                var layerBox = new TextBox
+                {
+                    Text = step.LayerName ?? string.Empty,
+                    PlaceholderText = "Offset_1"
+                };
+                distanceBox.TextChanged += (s, e) =>
+                {
+                    step.Distance = distanceBox.Text;
+                    SaveOffsetSettings();
+                };
+                layerBox.TextChanged += (s, e) =>
+                {
+                    step.LayerName = layerBox.Text;
+                    SaveOffsetSettings();
+                };
 
                 var upButton = new Button
                 {
@@ -263,7 +284,6 @@ namespace ScriptShelfRhino8.UI
                         new StackLayoutItem(removeButton, false)
                     }
                 };
-
                 var row = new StackLayout
                 {
                     Orientation = Orientation.Horizontal,
@@ -271,36 +291,22 @@ namespace ScriptShelfRhino8.UI
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     Items =
                     {
-                        new StackLayoutItem(step.DistanceBox, false),
-                        new StackLayoutItem(step.LayerBox, true),
+                        new StackLayoutItem(distanceBox, false),
+                        new StackLayoutItem(layerBox, true),
                         new StackLayoutItem(controls, false)
                     }
                 };
-
                 _offsetRowsLayout.Items.Add(new StackLayoutItem(row, false));
             }
         }
 
         private OffsetStepInput CreateOffsetStep(string distance, string layerName)
         {
-            var step = new OffsetStepInput
+            return new OffsetStepInput
             {
-                DistanceBox = new TextBox
-                {
-                    Text = distance ?? string.Empty,
-                    Width = 100,
-                    PlaceholderText = "1.0"
-                },
-                LayerBox = new TextBox
-                {
-                    Text = layerName ?? string.Empty,
-                    PlaceholderText = "Offset_1"
-                }
+                Distance = distance ?? string.Empty,
+                LayerName = layerName ?? string.Empty
             };
-
-            step.DistanceBox.TextChanged += (s, e) => SaveOffsetSettings();
-            step.LayerBox.TextChanged += (s, e) => SaveOffsetSettings();
-            return step;
         }
 
         private void AddOffsetStep()
@@ -313,7 +319,7 @@ namespace ScriptShelfRhino8.UI
                 suffix++;
             }
             while (_offsetStepInputs.Any(x =>
-                string.Equals((x.LayerBox.Text ?? string.Empty).Trim(), layerName, StringComparison.CurrentCultureIgnoreCase)));
+                string.Equals((x.LayerName ?? string.Empty).Trim(), layerName, StringComparison.CurrentCultureIgnoreCase)));
 
             _offsetStepInputs.Add(CreateOffsetStep("1.0", layerName));
             RenderOffsetRows();
@@ -350,8 +356,8 @@ namespace ScriptShelfRhino8.UI
             {
                 ScriptShelfSettings.SaveOffsetSettings(
                     _parentLayerBox.Text,
-                    _offsetStepInputs.Select(x => x.DistanceBox.Text).ToArray(),
-                    _offsetStepInputs.Select(x => x.LayerBox.Text).ToArray());
+                    _offsetStepInputs.Select(x => x.Distance).ToArray(),
+                    _offsetStepInputs.Select(x => x.LayerName).ToArray());
             }
             catch (Exception ex)
             {
@@ -364,7 +370,7 @@ namespace ScriptShelfRhino8.UI
             var textArea = new TextArea
             {
                 Height = 240,
-                PlaceholderText = "1.5\tOffset_1\n2.0\tOffset_2\n3.0\tOffset_3"
+                Text = string.Empty
             };
 
             var dialog = new Dialog
@@ -550,7 +556,7 @@ namespace ScriptShelfRhino8.UI
             for (int i = 0; i < _offsetStepInputs.Count; i++)
             {
                 OffsetStepInput step = _offsetStepInputs[i];
-                string distanceText = (step.DistanceBox.Text ?? string.Empty).Trim();
+                string distanceText = (step.Distance ?? string.Empty).Trim();
                 double distance;
 
                 if (!TryParseDistance(distanceText, out distance) || distance <= 0.0)
@@ -565,7 +571,7 @@ namespace ScriptShelfRhino8.UI
                     return;
                 }
 
-                string layerName = (step.LayerBox.Text ?? string.Empty).Trim();
+                string layerName = (step.LayerName ?? string.Empty).Trim();
                 if (layerName.Length == 0)
                 {
                     MessageBox.Show(
@@ -820,8 +826,8 @@ namespace ScriptShelfRhino8.UI
 
         private sealed class OffsetStepInput
         {
-            public TextBox DistanceBox { get; set; }
-            public TextBox LayerBox { get; set; }
+            public string Distance { get; set; }
+            public string LayerName { get; set; }
         }
     }
 }
