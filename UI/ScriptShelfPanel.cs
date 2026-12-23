@@ -624,6 +624,39 @@ namespace ScriptShelfRhino8.UI
                 Spacing = new Size(5, 5)
             };
 
+            layout.AddRow(new Label { Text = "Стандартные оффсеты" });
+            layout.AddRow(new Label
+            {
+                Text = "+ — наружу контура; − — внутрь контура. Направление обхода кривой учитывается автоматически."
+            });
+
+            var standardOffsetRow1 = new StackLayout
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Items =
+                {
+                    new StackLayoutItem(CreateStandardOffsetButton(0.7), true),
+                    new StackLayoutItem(CreateStandardOffsetButton(-0.7), true),
+                    new StackLayoutItem(CreateStandardOffsetButton(2.75), true)
+                }
+            };
+            var standardOffsetRow2 = new StackLayout
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Items =
+                {
+                    new StackLayoutItem(CreateStandardOffsetButton(3.75), true),
+                    new StackLayoutItem(CreateStandardOffsetButton(11.0), true),
+                    new StackLayoutItem(CreateStandardOffsetButton(15.0), true)
+                }
+            };
+
+            layout.AddRow(standardOffsetRow1);
+            layout.AddRow(standardOffsetRow2);
             layout.AddRow(new Label { Text = "Последовательный оффсет замкнутых плоских кривых" });
             layout.AddRow(new Label { Text = "Родительский слой (необязательно; пусто — корень)" });
             layout.AddRow(_parentLayerBox);
@@ -1078,6 +1111,59 @@ namespace ScriptShelfRhino8.UI
                    text.Equals("имя слоя", StringComparison.CurrentCultureIgnoreCase) ||
                    text.Equals("layer", StringComparison.CurrentCultureIgnoreCase) ||
                    text.Equals("layer name", StringComparison.CurrentCultureIgnoreCase);
+        }
+
+        private Button CreateStandardOffsetButton(double signedDistance)
+        {
+            string sign = signedDistance >= 0.0 ? "+" : "-";
+            string value = Math.Abs(signedDistance).ToString("0.##", CultureInfo.InvariantCulture);
+            string caption = sign + value;
+
+            var button = new Button
+            {
+                Text = caption,
+                ToolTip = (signedDistance >= 0.0 ? "Наружу контура" : "Внутрь контура") +
+                          ". Расстояние: " + value
+            };
+            button.Click += (s, e) => RunPresetOffset(signedDistance);
+            return button;
+        }
+
+        private void RunPresetOffset(double signedDistance)
+        {
+            if (double.IsNaN(signedDistance) || double.IsInfinity(signedDistance) ||
+                Math.Abs(signedDistance) <= 0.0)
+            {
+                RhinoApp.WriteLine("Script Shelf: некорректное стандартное расстояние оффсета.");
+                return;
+            }
+
+            string parentLayer = (_parentLayerBox.Text ?? string.Empty).Trim();
+            if (parentLayer.Contains(";"))
+            {
+                MessageBox.Show(
+                    "В поле родительского слоя укажите один путь. Для вложенности используйте разделитель «::».",
+                    "Script Shelf — Offset",
+                    MessageBoxType.Warning);
+                return;
+            }
+
+            bool inward = signedDistance < 0.0;
+            double distance = Math.Abs(signedDistance);
+            string sign = inward ? "-" : "+";
+            string distanceText = distance.ToString("0.##", CultureInfo.InvariantCulture);
+            string layerName = "Offset_" + sign + distanceText;
+
+            // Preset actions use a single step and leave the user's editable
+            // sequential-offset rows and saved settings unchanged.
+            ScriptShelfOffsetCommand.SetPendingOffset(
+                new[] { distance },
+                inward,
+                parentLayer,
+                new[] { layerName },
+                new[] { System.Drawing.Color.White });
+
+            RhinoApp.RunScript("_ScriptShelfOffset", false);
         }
 
         private void RunOffset(bool inward)
